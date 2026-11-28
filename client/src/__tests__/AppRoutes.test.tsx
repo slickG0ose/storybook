@@ -63,7 +63,7 @@ describe('App routes', () => {
       renderAt('/about')
       expect(screen.getByRole('heading', { level: 1, name: 'Stories your family makes together' })).toBeInTheDocument()
       const footer = screen.getByRole('navigation', { name: 'Footer' })
-      expect(within(footer).getByRole('link', { name: 'About' })).toHaveAttribute('href', '/about')
+      expect(within(footer).getByRole('link', { name: 'Our story' })).toHaveAttribute('href', '/about')
     })
   })
 })

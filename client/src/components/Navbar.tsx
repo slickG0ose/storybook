@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, NavLink } from 'react-router-dom'
-import { ShoppingCart, BookOpen, Sparkles, Moon, Sun, User, LogOut, Shield, MessageSquarePlus } from 'lucide-react'
+import { ShoppingCart, BookOpen, Sparkles, Moon, Sun, User, LogOut, Shield, MessageSquarePlus, Info } from 'lucide-react'
 import { useCart } from '../context/CartContext'
 import { useTheme } from '../context/ThemeContext'
 import { useAuth } from '../context/AuthContext'
@@ -14,7 +14,7 @@ import { commerceEnabled } from '../lib/commerce'
  * suite exercises only the `sm:` branch and is unaffected.
  *
  * The row must fit 336px of content (360px viewport minus `px-3`) in its densest state
- * — logged-in admin, which renders nine controls (the ninth is the Feedback trigger).
+ * — logged-in admin, which renders ten controls (Feedback and About were the latest added).
  * That is why labels, the wordmark and the CTA text all collapse below `sm` while the
  * icon hit areas grow via `p-2 sm:p-0`.
  */
@@ -56,6 +56,11 @@ export default function Navbar() {
               <BookOpen size={18} />
               <span className="hidden sm:inline">Browse</span>
             </Link>
+            {/* The footer's link to the same page is labelled "Our story", not "About" (see App.tsx). */}
+            <NavLink to="/about" aria-label="About" className={navLinkClass}>
+              <Info size={18} />
+              <span className="hidden sm:inline">About</span>
+            </NavLink>
             {user && (
               <NavLink to="/my-books" aria-label="My Books" className={navLinkClass}>
                 <User size={18} />
