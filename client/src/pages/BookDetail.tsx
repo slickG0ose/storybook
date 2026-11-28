@@ -188,6 +188,9 @@ export default function BookDetail() {
   useEffect(() => {
     if (authLoading) return
     fetchBook()
+    // fetchBook is rebuilt every render and reads only `id` and `user`, which are already
+    // listed, so adding it would refetch on every render without fetching anything new.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, user, authLoading])
 
   // The book's own title in the tab, history and bookmarks. App sets a generic
