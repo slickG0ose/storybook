@@ -14,7 +14,7 @@ import { commerceEnabled } from '../lib/commerce'
  * suite exercises only the `sm:` branch and is unaffected.
  *
  * The row must fit 336px of content (360px viewport minus `px-3`) in its densest state
- * — logged-in admin, which renders ten controls (Feedback and About were the latest added).
+ * — logged-in admin, which renders nine controls (the ninth is the Feedback trigger; About is hidden there below `sm`).
  * That is why labels, the wordmark and the CTA text all collapse below `sm` while the
  * icon hit areas grow via `p-2 sm:p-0`.
  */
@@ -56,8 +56,14 @@ export default function Navbar() {
               <BookOpen size={18} />
               <span className="hidden sm:inline">Browse</span>
             </Link>
-            {/* The footer's link to the same page is labelled "Our story", not "About" (see App.tsx). */}
-            <NavLink to="/about" aria-label="About" className={navLinkClass}>
+            {/* The footer's link to the same page is labelled "Our story", not "About" (see App.tsx).
+                Below `sm` it is dropped for admins only: the admin row (Admin + Feedback + cart)
+                has no room left at 360px, and the footer link still reaches the page. */}
+            <NavLink
+              to="/about"
+              aria-label="About"
+              className={(state) => `${navLinkClass(state)}${showAdminLink ? ' max-sm:hidden' : ''}`}
+            >
               <Info size={18} />
               <span className="hidden sm:inline">About</span>
             </NavLink>

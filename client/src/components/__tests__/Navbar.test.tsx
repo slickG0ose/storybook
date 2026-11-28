@@ -153,6 +153,22 @@ describe('Navbar', () => {
     })
   })
 
+  // The admin row is the densest at 360px; About gives way there below `sm` (the footer
+  // still links it). Pinned here because jsdom can't measure the overflow itself.
+  describe('About link width budget', () => {
+    it('stays visible on mobile for a tester', () => {
+      auth.current = { user: TESTER, loading: false }
+      renderNavbar()
+      expect(screen.getByRole('link', { name: 'About' }).className).not.toContain('max-sm:hidden')
+    })
+
+    it('is hidden below sm for an admin', () => {
+      auth.current = { user: { ...TESTER, role: 'admin' }, loading: false }
+      renderNavbar()
+      expect(screen.getByRole('link', { name: 'About' }).className).toContain('max-sm:hidden')
+    })
+  })
+
   describe('commerce off', () => {
     beforeEach(() => {
       vi.stubEnv('VITE_COMMERCE_ENABLED', 'false')
