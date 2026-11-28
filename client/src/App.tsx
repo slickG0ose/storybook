@@ -106,7 +106,7 @@ function App() {
               Your library
             </Link>
             <Link to="/about" className={FOOTER_LINK}>
-              About
+              Our story
             </Link>
             <Link to="/privacy" className={FOOTER_LINK}>
               Privacy

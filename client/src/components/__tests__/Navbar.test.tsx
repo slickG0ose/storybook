@@ -111,6 +111,11 @@ describe('Navbar', () => {
     expect(screen.getByText('Browse')).toBeInTheDocument()
   })
 
+  it('renders an About link to /about', () => {
+    renderNavbar()
+    expect(screen.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/about')
+  })
+
   it('renders Create a Book link', () => {
     renderNavbar()
     expect(screen.getByText('Create a Book')).toBeInTheDocument()
@@ -122,7 +127,7 @@ describe('Navbar', () => {
   // not just resembles it.
   it('every logged-out nav link has an accessible name matching its visible label', () => {
     renderNavbar()
-    for (const name of ['StoryBook', 'Browse', 'Create a Book', 'Cart', 'Sign In']) {
+    for (const name of ['StoryBook', 'Browse', 'About', 'Create a Book', 'Cart', 'Sign In']) {
       expect(screen.getByRole('link', { name })).toBeInTheDocument()
     }
   })
@@ -145,6 +150,22 @@ describe('Navbar', () => {
       expect(screen.queryByRole('dialog', { name: 'Send feedback' })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Send feedback' }))
       expect(screen.getByRole('dialog', { name: 'Send feedback' })).toBeInTheDocument()
+    })
+  })
+
+  // The admin row is the densest at 360px; About gives way there below `sm` (the footer
+  // still links it). Pinned here because jsdom can't measure the overflow itself.
+  describe('About link width budget', () => {
+    it('stays visible on mobile for a tester', () => {
+      auth.current = { user: TESTER, loading: false }
+      renderNavbar()
+      expect(screen.getByRole('link', { name: 'About' }).className).not.toContain('max-sm:hidden')
+    })
+
+    it('is hidden below sm for an admin', () => {
+      auth.current = { user: { ...TESTER, role: 'admin' }, loading: false }
+      renderNavbar()
+      expect(screen.getByRole('link', { name: 'About' }).className).toContain('max-sm:hidden')
     })
   })
 
