@@ -62,7 +62,7 @@ export function useServerStatus(): { status: ServerStatus; retry: () => void } {
     }, SLOW_AFTER_MS)
 
     const check = async (): Promise<void> => {
-      let ok = false
+      let ok: boolean
       try {
         const res = await fetch(api('/api/health'), { cache: 'no-store' })
         ok = res.ok
