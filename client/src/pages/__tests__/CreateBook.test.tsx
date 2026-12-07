@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { PER_IMAGE_COST_USD, portraitStepCostNote } from '../../lib/cost'
 import { AUTH_EXPIRED_EVENT } from '../../lib/authFetch'
 import { AGE_RANGES } from '../../lib/ageRanges'
 import { CREATE_DRAFT_KEY } from '../../lib/createDraft'
+import { FakeRecognition, installFakeRecognition, uninstallFakeRecognition } from '../../test/fakeRecognition'
 import CreateBook, {
   quickModeCostLabel,
   coverModeCostLabel,
@@ -256,5 +257,32 @@ describe('CreateBook — style reference preview fallback', () => {
     // Dark-mode parity for the one new visible element.
     expect(screen.getByText('Style picture attached').className).toMatch(/text-gray-600/)
     expect(screen.getByText('Style picture attached').className).toMatch(/dark:text-gray-300/)
+  })
+})
+
+describe('CreateBook — voice typing', () => {
+  beforeEach(() => installFakeRecognition())
+  afterEach(() => uninstallFakeRecognition())
+
+  it('puts a mic on the character name and description, and types the spoken name', () => {
+    renderAtStepTwo()
+
+    expect(screen.getByRole('button', { name: 'Talk to fill in: Primary character description' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Talk to fill in: Primary character name' }))
+    act(() => FakeRecognition.latest().say('Luna'))
+
+    expect(screen.getByPlaceholderText('Name (e.g., Luna)')).toHaveValue('Luna')
+  })
+
+  it('types spoken special requests on step 3', () => {
+    renderAtStepTwo()
+    fireEvent.change(screen.getByPlaceholderText('Name (e.g., Luna)'), { target: { value: 'Luna' } })
+    fireEvent.click(screen.getByRole('button', { name: `Ages ${AGE_RANGES[0]!}` }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Talk to fill in: Special requests' }))
+    act(() => FakeRecognition.latest().say('a lesson about sharing'))
+
+    expect(screen.getByRole('textbox', { name: 'Special requests' })).toHaveValue('a lesson about sharing')
   })
 })

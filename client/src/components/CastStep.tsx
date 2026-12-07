@@ -4,6 +4,8 @@ import { api } from '../lib/apiBase'
 import { PER_IMAGE_COST_USD, fmtUsd } from '../lib/cost'
 import { illustrateImageCount, requiredCastIndexes, useCastIllustration } from '../lib/useCastIllustration'
 import type { CastBook, IllustrationMode } from '../lib/useCastIllustration'
+import VoiceInput from './VoiceInput'
+import { appendTranscript, voicePadding } from '../lib/speechInput'
 
 interface CastStepProps {
   token: string | undefined
@@ -102,16 +104,24 @@ export default function CastStep({ token, bookId, initialBook, mode, pageCount, 
                   </p>
                   <p className="font-semibold text-gray-800 dark:text-gray-100 truncate">{character.name}</p>
                   {error && <p className="text-xs text-red-600 dark:text-red-300 mt-1">{error}</p>}
-                  <input
-                    type="text"
-                    value={feedback[index] ?? ''}
-                    onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFeedback(prev => ({ ...prev, [index]: e.target.value }))}
-                    placeholder="What to change (optional)"
-                    aria-label={`What to change about ${character.name}`}
-                    maxLength={500}
+                  <VoiceInput
+                    kind="input"
+                    label={`What to change about ${character.name}`}
+                    className="mt-2"
                     disabled={busy}
-                    className="mt-2 w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-xs focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500"
-                  />
+                    onTranscript={(text) => setFeedback(prev => ({ ...prev, [index]: appendTranscript(prev[index] ?? '', text, 500) }))}
+                  >
+                    <input
+                      type="text"
+                      value={feedback[index] ?? ''}
+                      onChange={(e: React.ChangeEvent<HTMLInputElement>) => setFeedback(prev => ({ ...prev, [index]: e.target.value }))}
+                      placeholder="What to change (optional)"
+                      aria-label={`What to change about ${character.name}`}
+                      maxLength={500}
+                      disabled={busy}
+                      className={`w-full min-h-11 px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-xs focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 ${voicePadding()}`}
+                    />
+                  </VoiceInput>
                   <button
                     onClick={() => {
                       void cast.drawPortrait(index, feedback[index]).then(() =>

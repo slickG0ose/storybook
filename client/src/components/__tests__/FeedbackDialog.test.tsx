@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { MemoryRouter } from 'react-router-dom'
 import FeedbackDialog from '../FeedbackDialog'
@@ -6,6 +6,7 @@ import type { CartContextValue } from '../../context/CartContext'
 import type { useAuth } from '../../context/AuthContext'
 import type { useTheme } from '../../context/ThemeContext'
 import { recordRecentError, resetRecentErrors } from '../../lib/recentErrors'
+import { FakeRecognition, installFakeRecognition, uninstallFakeRecognition } from '../../test/fakeRecognition'
 
 // AuthState and ThemeContextValue are not exported, so the factories are pinned to
 // the hooks' return types instead — same compile-time drift guard (testing.md).
@@ -207,5 +208,24 @@ describe('FeedbackDialog', () => {
     )
     expect(trigger).toHaveFocus()
     trigger.remove()
+  })
+})
+
+describe('FeedbackDialog voice typing', () => {
+  beforeEach(() => {
+    resetRecentErrors()
+    installFakeRecognition()
+  })
+  afterEach(() => {
+    uninstallFakeRecognition()
+    vi.unstubAllGlobals()
+  })
+
+  it('types spoken feedback into the message box and enables Send', () => {
+    renderDialog()
+    fireEvent.click(screen.getByRole('button', { name: 'Talk to fill in: Your feedback' }))
+    act(() => FakeRecognition.latest().say('the dragon picture is too dark'))
+    expect(textarea()).toHaveValue('the dragon picture is too dark')
+    expect(sendButton()).toBeEnabled()
   })
 })

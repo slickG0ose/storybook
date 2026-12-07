@@ -12,6 +12,8 @@ import { loadCreateDraft, saveCreateDraft, clearCreateDraft } from '../lib/creat
 import type { CreateDraft } from '../lib/createDraft'
 import type { Character, CharacterRole } from '../types'
 import BookReadyMoment, { BOOK_READY_HOLD_MS, prefersReducedMotion } from '../components/BookReadyMoment'
+import VoiceInput from '../components/VoiceInput'
+import { appendTranscript, voicePadding } from '../lib/speechInput'
 import CastStep from '../components/CastStep'
 import type { CastBook } from '../lib/useCastIllustration'
 
@@ -359,14 +361,22 @@ export default function CreateBook() {
               </button>
             </div>
             {isCustomTheme && (
-              <input
-                type="text"
-                value={customTheme}
-                onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCustomTheme(e.target.value)}
-                placeholder="e.g., pirate bakery, underwater school, mountain rescue..."
-                maxLength={60}
-                className="w-full mt-3 px-4 py-3 rounded-xl border-2 border-purple-300 dark:border-purple-700 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:border-purple-500 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500"
-              />
+              <VoiceInput
+                kind="input"
+                label="Custom theme"
+                className="mt-3"
+                onTranscript={(text) => setCustomTheme(prev => appendTranscript(prev, text, 60))}
+              >
+                <input
+                  type="text"
+                  aria-label="Custom theme"
+                  value={customTheme}
+                  onChange={(e: React.ChangeEvent<HTMLInputElement>) => setCustomTheme(e.target.value)}
+                  placeholder="e.g., pirate bakery, underwater school, mountain rescue..."
+                  maxLength={60}
+                  className={`w-full px-4 py-3 rounded-xl border-2 border-purple-300 dark:border-purple-700 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:border-purple-500 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 ${voicePadding()}`}
+                />
+              </VoiceInput>
             )}
 
             <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 font-display mt-8 mb-2">Pick an Art Style</h2>
@@ -556,13 +566,20 @@ export default function CreateBook() {
         {step === 3 && (
           <div>
             <h2 className="text-xl font-bold text-gray-800 dark:text-gray-100 font-display mb-4">Any Special Requests?</h2>
-            <textarea
-              value={additionalDetails}
-              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setAdditionalDetails(e.target.value)}
-              placeholder="Optional: Add any special details, like the character's personality, a lesson you want in the story, or a specific setting..."
-              className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:border-purple-400 focus:outline-none text-base h-32 resize-none placeholder-gray-400 dark:placeholder-gray-500"
-              maxLength={500}
-            />
+            <VoiceInput
+              kind="textarea"
+              label="Special requests"
+              onTranscript={(text) => setAdditionalDetails(prev => appendTranscript(prev, text, 500))}
+            >
+              <textarea
+                aria-label="Special requests"
+                value={additionalDetails}
+                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setAdditionalDetails(e.target.value)}
+                placeholder="Optional: Add any special details, like the character's personality, a lesson you want in the story, or a specific setting..."
+                className={`w-full px-4 py-3 rounded-xl border-2 border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:border-purple-400 focus:outline-none text-base h-32 resize-none placeholder-gray-400 dark:placeholder-gray-500 ${voicePadding()}`}
+                maxLength={500}
+              />
+            </VoiceInput>
 
             <div className="mt-6">
               <h3 className="font-bold text-gray-800 dark:text-gray-100 font-display mb-2">Page Count</h3>
@@ -726,14 +743,21 @@ function CharacterRow({ character, label, accent, showRelationship, onChange, on
         )}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <input
-          type="text"
-          value={character.name}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange({ name: e.target.value })}
-          placeholder="Name (e.g., Luna)"
-          maxLength={50}
-          className="px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-sm focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500"
-        />
+        <VoiceInput
+          kind="input"
+          label={`${label} name`}
+          onTranscript={(text) => onChange({ name: appendTranscript(character.name, text, 50) })}
+        >
+          <input
+            type="text"
+            aria-label={`${label} name`}
+            value={character.name}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange({ name: e.target.value })}
+            placeholder="Name (e.g., Luna)"
+            maxLength={50}
+            className={`w-full min-h-11 px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-sm focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 ${voicePadding()}`}
+          />
+        </VoiceInput>
         {showRelationship ? (
           <select
             value={character.relationship || 'best friend'}
@@ -746,14 +770,22 @@ function CharacterRow({ character, label, accent, showRelationship, onChange, on
           <span className="text-xs text-gray-400 dark:text-gray-500 self-center">More detail = more consistent illustrations.</span>
         )}
       </div>
+      <VoiceInput
+        kind="textarea"
+        label={`${label} description`}
+        className="mt-2"
+        onTranscript={(text) => onChange({ descriptor: appendTranscript(character.descriptor || '', text, 400) })}
+      >
       <textarea
+        aria-label={`${label} description`}
         value={character.descriptor || ''}
         onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => onChange({ descriptor: e.target.value })}
         placeholder="Visual descriptor (optional but recommended). Include age, hair color/style, skin tone, distinctive clothing, accessories. Detail helps the same character look the same across pages. e.g., '8-year-old with curly dark hair in two braids, freckles, yellow raincoat, green rain boots'"
         maxLength={400}
         rows={2}
-        className="mt-2 w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-sm focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 resize-none leading-snug"
+        className={`w-full px-3 py-2 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-sm focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 resize-none leading-snug ${voicePadding()}`}
       />
+      </VoiceInput>
     </div>
   )
 }
