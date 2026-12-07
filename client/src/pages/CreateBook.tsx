@@ -12,6 +12,8 @@ import { loadCreateDraft, saveCreateDraft, clearCreateDraft } from '../lib/creat
 import type { CreateDraft } from '../lib/createDraft'
 import type { Character, CharacterRole } from '../types'
 import BookReadyMoment, { BOOK_READY_HOLD_MS, prefersReducedMotion } from '../components/BookReadyMoment'
+import CastStep from '../components/CastStep'
+import type { CastBook } from '../lib/useCastIllustration'
 
 interface ThemeOption {
   value: string;
@@ -54,13 +56,15 @@ const MAX_CAST = 6
 // of the constant from this page keep resolving.
 export { PER_IMAGE_COST_USD }
 
-// Cost-copy builders — all derive from PER_IMAGE_COST_USD.
+// Cost-copy builders — all derive from PER_IMAGE_COST_USD. Both picture modes start by
+// drawing one portrait per required character (primary + antagonists), so `castPortraits`
+// is part of the price the user agrees to on this card.
+const imageCallsLabel = (n: number): string =>
+  `~${fmtUsd(n * PER_IMAGE_COST_USD)} — ${n} image AI call${n === 1 ? '' : 's'}`
 export const quickModeCostLabel = (): string => `$0 — no image AI calls`
-export const coverModeCostLabel = (): string => `~${fmtUsd(PER_IMAGE_COST_USD)} — 1 image AI call`
-export const fullModeCostLabel = (pageCount: number): string => {
-  const imageCount = pageCount + 1 // cover + every page
-  return `~${fmtUsd(imageCount * PER_IMAGE_COST_USD)} — ${imageCount} image AI calls`
-}
+export const coverModeCostLabel = (castPortraits = 0): string => imageCallsLabel(castPortraits + 1)
+export const fullModeCostLabel = (pageCount: number, castPortraits = 0): string =>
+  imageCallsLabel(castPortraits + pageCount + 1) // portraits + cover + every page
 export const laterClickCostNote = (): string =>
   `In all modes you can still generate or regenerate individual illustrations later from the book page. Each later click is ~${fmtUsd(PER_IMAGE_COST_USD)}.`
 
@@ -115,6 +119,12 @@ export default function CreateBook() {
     return () => clearTimeout(timer)
   }, [readyBookId, navigate])
   const [error, setError] = useState('')
+  // Step 4 (picture modes only): the story is written and the cast is drawn before any
+  // cover or page, so the first illustrations already use the portraits.
+  const [bookId, setBookId] = useState<string | undefined>(() => draft?.bookId)
+  const [storyBook, setStoryBook] = useState<CastBook | null>(null)
+  const wantsPictures = previewMode !== 'quick'
+  const totalSteps = wantsPictures ? 4 : 3
 
   // Persist the wizard so a sign-in bounce (expired session) does not lose it.
   useEffect(() => {
@@ -131,8 +141,9 @@ export default function CreateBook() {
       pageCount,
       styleReferenceUrl,
       customStyleDescriptor,
+      bookId,
     })
-  }, [step, theme, customTheme, stylePreset, cast, ageRange, additionalDetails, previewMode, pageCount, styleReferenceUrl, customStyleDescriptor])
+  }, [step, theme, customTheme, stylePreset, cast, ageRange, additionalDetails, previewMode, pageCount, styleReferenceUrl, customStyleDescriptor, bookId])
 
   const isCustomTheme = theme === '__custom__'
   const effectiveTheme = isCustomTheme ? customTheme.trim() : theme
@@ -184,6 +195,8 @@ export default function CreateBook() {
   const antagonists = cast.filter(c => c.role === 'antagonist')
   const supporting = cast.filter(c => c.role === 'supporting')
   const canAddMore = cast.length < MAX_CAST
+  // One portrait per required character (primary + antagonists), drawn on step 4.
+  const castPortraitCount = 1 + antagonists.length
 
   const updateCharacter = (id: number, patch: Partial<DraftCharacter>): void => {
     setCast(prev => prev.map(c => c._id === id ? { ...c, ...patch } : c))
@@ -228,14 +241,23 @@ export default function CreateBook() {
           additionalDetails,
           styleDescriptor: effectiveStyleDescriptor,
           styleReferenceUrl: styleReferenceUrl || undefined,
-          previewMode,
+          // Always text-first. In the picture modes the cover and pages are drawn on
+          // step 4, after the cast portraits, so they use them from the first image.
+          previewMode: 'quick',
           pageCount,
         }),
       })
       if (!res.ok) {
         throw new Error(await readErrorMessage(res, 'Generation failed'))
       }
-      const book = await res.json() as { id: string }
+      const book = await res.json() as CastBook
+      if (wantsPictures) {
+        setStoryBook({ id: book.id, characters: book.characters ?? [], cover_url: book.cover_url ?? null })
+        setBookId(book.id)
+        setStep(4)
+        setGenerating(false)
+        return
+      }
       clearCreateDraft()
       // A beat to mark that the wait is over, unless motion is unwanted.
       if (prefersReducedMotion()) navigate(`/book/${book.id}`)
@@ -244,6 +266,12 @@ export default function CreateBook() {
       setError(describeFailure(err, 'Generation failed'))
       setGenerating(false)
     }
+  }
+
+  const openBook = (id: string): void => {
+    clearCreateDraft()
+    if (prefersReducedMotion()) navigate(`/book/${id}`)
+    else setReadyBookId(id)
   }
 
   if (readyBookId) return <BookReadyMoment name={primary?.name} />
@@ -256,8 +284,7 @@ export default function CreateBook() {
           <h2 className="text-2xl font-bold text-gray-800 dark:text-gray-100 font-display mb-2">Creating your story...</h2>
           <p className="text-gray-500 dark:text-gray-400">
             {previewMode === 'quick' && <>Our AI author is crafting a magical tale about {primary?.name || 'your character'}. This takes about 15 seconds.</>}
-            {previewMode === 'cover' && <>Writing the story and painting the cover. This takes about 45 seconds.</>}
-            {previewMode === 'full' && <>Writing the story and illustrating every page. Sit tight — this takes about 2 minutes.</>}
+            {wantsPictures && <>Writing the story first. Next you'll meet your cast before any pictures are painted. This takes about 15 seconds.</>}
           </p>
         </div>
       </div>
@@ -271,23 +298,34 @@ export default function CreateBook() {
           <Sparkles className="inline text-purple-500 mr-2" size={32} />
           Create Your Book
         </h1>
-        <p className="text-gray-500 dark:text-gray-400">Design a one-of-a-kind story in three easy steps</p>
+        <p className="text-gray-500 dark:text-gray-400">Design a one-of-a-kind story in {totalSteps === 4 ? 'four' : 'three'} easy steps</p>
       </div>
 
       {/* Progress */}
       <div className="flex items-center justify-center gap-2 mb-8">
-        {[1, 2, 3].map(s => (
+        {Array.from({ length: totalSteps }, (_, i) => i + 1).map(s => (
           <div key={s} className="flex items-center gap-2">
             <div className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm ${
               s <= step ? 'bg-purple-500 text-white' : 'bg-gray-200 dark:bg-gray-700 text-gray-400'
             }`}>
               {s}
             </div>
-            {s < 3 && <div className={`w-12 h-1 rounded ${s < step ? 'bg-purple-500' : 'bg-gray-200 dark:bg-gray-700'}`} />}
+            {s < totalSteps && <div className={`w-8 sm:w-12 h-1 rounded ${s < step ? 'bg-purple-500' : 'bg-gray-200 dark:bg-gray-700'}`} />}
           </div>
         ))}
       </div>
 
+      {step === 4 && bookId ? (
+        <CastStep
+          token={user?.token}
+          bookId={bookId}
+          initialBook={storyBook}
+          mode={previewMode === 'full' ? 'full' : 'cover'}
+          pageCount={pageCount}
+          onIllustrated={() => openBook(bookId)}
+          onOpenBook={() => openBook(bookId)}
+        />
+      ) : (
       <div className="bg-white dark:bg-gray-800 rounded-3xl shadow-lg p-5 sm:p-8 transition-colors">
         {/* Step 1: Theme + Style */}
         {step === 1 && (
@@ -567,25 +605,26 @@ export default function CreateBook() {
                   selected={previewMode === 'cover'}
                   onClick={() => setPreviewMode('cover')}
                   label="Cover only"
-                  time="~45s"
-                  cost={coverModeCostLabel()}
-                  description="Story + 1 generated cover image. Inner pages stay as prompts — generate them later if you like the cover."
+                  time="~1 min"
+                  cost={coverModeCostLabel(castPortraitCount)}
+                  description="Story, then your cast's portraits, then a cover painted with them. Inner pages stay as prompts — generate them later if you like the cover."
                 />
                 <PreviewModeCard
                   selected={previewMode === 'full'}
                   onClick={() => setPreviewMode('full')}
                   label="All images"
-                  time={`~${Math.max(2, Math.ceil((pageCount + 1) * 20 / 60))} min`}
-                  cost={fullModeCostLabel(pageCount)}
-                  description={`Story + cover + every page illustrated up front (${pageCount} pages).`}
+                  time={`~${Math.max(2, Math.ceil((castPortraitCount + pageCount + 1) * 20 / 60))} min`}
+                  cost={fullModeCostLabel(pageCount, castPortraitCount)}
+                  description={`Story, then your cast's portraits, then the cover and all ${pageCount} pages painted with them.`}
                 />
               </div>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">
                 {laterClickCostNote()}
               </p>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
-                After your book is created, you can generate a portrait per cast member for
-                consistent characters across pages. {portraitStepCostNote(1 + antagonists.length)}
+                With pictures, you meet your cast first: we draw {primary?.name.trim() || 'your main character'}
+                {antagonists.length > 0 && ' and each antagonist'}, you approve them, and every picture uses
+                those portraits from the start. {portraitStepCostNote(castPortraitCount)}
               </p>
             </div>
 
@@ -646,11 +685,12 @@ export default function CreateBook() {
               className="flex items-center justify-center gap-2 px-6 sm:px-8 py-3 rounded-xl font-bold bg-purple-500 hover:bg-purple-600 text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default disabled:hover:shadow-none"
             >
               <Wand2 size={18} />
-              Generate My Story
+              {wantsPictures ? 'Write My Story' : 'Generate My Story'}
             </button>
           )}
         </div>
       </div>
+      )}
     </div>
   )
 }

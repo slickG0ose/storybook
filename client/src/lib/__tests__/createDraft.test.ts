@@ -56,3 +56,15 @@ describe('createDraft', () => {
     expect(() => saveCreateDraft(DRAFT)).not.toThrow()
   })
 })
+
+describe('createDraft — cast step (step 4)', () => {
+  it('keeps a step 4 draft that names its book', () => {
+    saveCreateDraft({ ...DRAFT, step: 4, previewMode: 'cover', bookId: 'book-1' })
+    expect(loadCreateDraft()).toMatchObject({ step: 4, bookId: 'book-1' })
+  })
+
+  it('drops a step 4 draft with no book id, since there is nothing to resume', () => {
+    sessionStorage.setItem(CREATE_DRAFT_KEY, JSON.stringify({ ...DRAFT, step: 4 }))
+    expect(loadCreateDraft()).toBeNull()
+  })
+})

@@ -24,6 +24,11 @@ export interface CreateDraft {
   pageCount: number
   styleReferenceUrl: string
   customStyleDescriptor: string
+  /**
+   * Set once the story is written and the wizard is on step 4 (the cast portraits),
+   * so a reload or sign-in bounce comes back to the same book instead of writing a new one.
+   */
+  bookId?: string
 }
 
 const isStr = (x: unknown): x is string => typeof x === 'string'
@@ -33,7 +38,10 @@ function isValidDraft(d: unknown): d is CreateDraft {
   if (typeof d !== 'object' || d === null) return false
   const o = d as Record<string, unknown>
   if (o.v !== 1) return false
-  if (typeof o.step !== 'number' || !Number.isInteger(o.step) || o.step < 1 || o.step > 3) return false
+  if (typeof o.step !== 'number' || !Number.isInteger(o.step) || o.step < 1 || o.step > 4) return false
+  if (!isOptStr(o.bookId)) return false
+  // Step 4 is about a book that already exists; without its id there is nothing to resume.
+  if (o.step === 4 && !o.bookId) return false
   if (!isStr(o.theme) || !isStr(o.customTheme) || !isStr(o.stylePreset)) return false
   if (!isStr(o.ageRange) || !isStr(o.additionalDetails)) return false
   if (!isStr(o.styleReferenceUrl) || !isStr(o.customStyleDescriptor)) return false
