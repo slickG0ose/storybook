@@ -19,6 +19,8 @@ import { useImageFallback } from '../hooks/useImageFallback'
 import { useMediaRefresh } from '../lib/mediaRefresh'
 import { mediaPath } from '@storybook/shared'
 import PublishStateBar from '../components/PublishStateBar'
+import VoiceInput from '../components/VoiceInput'
+import { appendTranscript, voicePadding } from '../lib/speechInput'
 
 // A character "requires" a portrait (for the approve-cast soft gate) when its
 // role is primary or antagonist — these are the identity-critical, recurring
@@ -1005,16 +1007,26 @@ export default function BookDetail() {
                     )}
 
                     <div className="flex flex-col sm:flex-row gap-2">
-                      <input
-                        type="text"
-                        value={portraitFeedback[index] ?? ''}
-                        onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
-                          setPortraitFeedback(prev => ({ ...prev, [index]: e.target.value }))
-                        }
-                        placeholder="e.g., curlier hair, friendlier smile, blue coat..."
+                      <VoiceInput
+                        kind="input"
+                        label={`Portrait changes for ${character.name}`}
+                        className="flex-1 min-w-0"
                         disabled={generating}
-                        className="flex-1 min-h-11 px-3 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-sm focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 disabled:opacity-50"
-                      />
+                        onTranscript={(text) =>
+                          setPortraitFeedback(prev => ({ ...prev, [index]: appendTranscript(prev[index] ?? '', text) }))
+                        }
+                      >
+                        <input
+                          type="text"
+                          value={portraitFeedback[index] ?? ''}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                            setPortraitFeedback(prev => ({ ...prev, [index]: e.target.value }))
+                          }
+                          placeholder="e.g., curlier hair, friendlier smile, blue coat..."
+                          disabled={generating}
+                          className={`w-full min-h-11 px-3 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-sm focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 disabled:opacity-50 ${voicePadding()}`}
+                        />
+                      </VoiceInput>
                       <button
                         onClick={() => void handleGeneratePortrait(index)}
                         disabled={generating}
@@ -1149,14 +1161,22 @@ export default function BookDetail() {
                        * layout is unchanged.
                        */}
                       <div className="flex flex-wrap gap-2">
-                        <input
-                          type="text"
-                          value={illustrationFeedback}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setIllustrationFeedback(e.target.value)}
-                          placeholder="e.g., make the colors warmer, add more stars..."
+                        <VoiceInput
+                          kind="input"
+                          label="What to change in this picture"
+                          className="basis-full sm:basis-auto flex-1 min-w-0"
                           disabled={illustrating}
-                          className="basis-full sm:basis-auto flex-1 min-w-0 min-h-11 px-3 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-sm focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 disabled:opacity-50"
-                        />
+                          onTranscript={(text) => setIllustrationFeedback(prev => appendTranscript(prev, text))}
+                        >
+                          <input
+                            type="text"
+                            value={illustrationFeedback}
+                            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setIllustrationFeedback(e.target.value)}
+                            placeholder="e.g., make the colors warmer, add more stars..."
+                            disabled={illustrating}
+                            className={`w-full min-h-11 px-3 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-sm focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 disabled:opacity-50 ${voicePadding()}`}
+                          />
+                        </VoiceInput>
                         <button
                           onClick={() => { void handleIllustrate(page.page_number); setIllustrationFeedback('') }}
                           disabled={illustrating}
@@ -1293,14 +1313,21 @@ export default function BookDetail() {
             Read through the story above, then describe what you'd like changed. Our AI author will create a revised version.
           </p>
 
-          <textarea
-            value={feedback}
-            onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setFeedback(e.target.value)}
-            placeholder="e.g., Make the ending happier, change the dragon to a unicorn, page 3 is too scary for young kids..."
+          <VoiceInput
+            kind="textarea"
+            label="What to change in the story"
             disabled={revising}
-            className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:border-purple-400 focus:outline-none text-base h-28 resize-none placeholder-gray-400 dark:placeholder-gray-500 disabled:opacity-50"
-            maxLength={1000}
-          />
+            onTranscript={(text) => setFeedback(prev => appendTranscript(prev, text, 1000))}
+          >
+            <textarea
+              value={feedback}
+              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setFeedback(e.target.value)}
+              placeholder="e.g., Make the ending happier, change the dragon to a unicorn, page 3 is too scary for young kids..."
+              disabled={revising}
+              className={`w-full px-4 py-3 rounded-xl border-2 border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:border-purple-400 focus:outline-none text-base h-28 resize-none placeholder-gray-400 dark:placeholder-gray-500 disabled:opacity-50 ${voicePadding()}`}
+              maxLength={1000}
+            />
+          </VoiceInput>
 
           {reviseError && (
             <div className="bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 p-3 rounded-xl mt-3 text-sm">

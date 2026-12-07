@@ -7,6 +7,8 @@ import { useCart } from '../context/CartContext'
 import { useTheme } from '../context/ThemeContext'
 import { buildFeedbackContext, submitFeedback, FEEDBACK_CATEGORIES, FEEDBACK_MESSAGE_MAX } from '../lib/feedback'
 import { getRecentErrors } from '../lib/recentErrors'
+import { appendTranscript, voicePadding } from '../lib/speechInput'
+import VoiceInput from './VoiceInput'
 import type { FeedbackCategory } from '../types'
 
 interface FeedbackDialogProps {
@@ -195,16 +197,22 @@ export default function FeedbackDialog({ open, onClose }: FeedbackDialogProps) {
             </div>
 
             <div>
-              <textarea
-                ref={textareaRef}
-                aria-label="Your feedback"
-                value={message}
-                maxLength={FEEDBACK_MESSAGE_MAX}
-                onChange={e => setMessage(e.target.value)}
-                rows={5}
-                placeholder="What happened, or what would you like?"
-                className="w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 p-3 text-base focus:outline-2 focus:outline-indigo-500 dark:focus:outline-indigo-400 resize-y"
-              />
+              <VoiceInput
+                kind="textarea"
+                label="Your feedback"
+                onTranscript={(text) => setMessage(prev => appendTranscript(prev, text, FEEDBACK_MESSAGE_MAX))}
+              >
+                <textarea
+                  ref={textareaRef}
+                  aria-label="Your feedback"
+                  value={message}
+                  maxLength={FEEDBACK_MESSAGE_MAX}
+                  onChange={e => setMessage(e.target.value)}
+                  rows={5}
+                  placeholder="What happened, or what would you like?"
+                  className={`w-full rounded-xl border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 placeholder:text-gray-400 dark:placeholder:text-gray-500 p-3 text-base focus:outline-2 focus:outline-indigo-500 dark:focus:outline-indigo-400 resize-y ${voicePadding()}`}
+                />
+              </VoiceInput>
               <div className="mt-1 text-right text-xs text-gray-500 dark:text-gray-400" aria-live="polite">
                 {message.length} / {FEEDBACK_MESSAGE_MAX}
               </div>

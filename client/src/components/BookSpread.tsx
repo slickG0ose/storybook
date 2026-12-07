@@ -9,6 +9,8 @@ import { useImageFallback } from '../hooks/useImageFallback'
 import FallbackImage from './FallbackImage'
 import { useNarration } from '../hooks/useNarration'
 import NarrationPlayer from './NarrationPlayer'
+import VoiceInput from './VoiceInput'
+import { appendTranscript, voicePadding } from '../lib/speechInput'
 import type { NarrationChunk, NarrationPosition } from '../lib/narration/types'
 import type { NarrationTarget } from '../lib/narration/provider'
 import { createGeneratedProvider } from '../lib/narration/generatedProvider'
@@ -585,14 +587,21 @@ export default function BookSpread({
           <p className="text-sm text-gray-600 dark:text-gray-300 mb-2">
             Describe what you'd like changed and the AI author will create a revised version.
           </p>
-          <textarea
-            value={feedback}
-            onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setFeedback(e.target.value)}
-            placeholder="e.g., Make the ending happier, change the dragon to a unicorn, page 3 is too scary..."
+          <VoiceInput
+            kind="textarea"
+            label="What to change in the story"
             disabled={revising}
-            className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:border-purple-400 focus:outline-none text-sm h-24 resize-none placeholder-gray-400 dark:placeholder-gray-500 disabled:opacity-50"
-            maxLength={1000}
-          />
+            onTranscript={(text) => setFeedback(prev => appendTranscript(prev, text, 1000))}
+          >
+            <textarea
+              value={feedback}
+              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setFeedback(e.target.value)}
+              placeholder="e.g., Make the ending happier, change the dragon to a unicorn, page 3 is too scary..."
+              disabled={revising}
+              className={`w-full px-4 py-3 rounded-xl border-2 border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 focus:border-purple-400 focus:outline-none text-sm h-24 resize-none placeholder-gray-400 dark:placeholder-gray-500 disabled:opacity-50 ${voicePadding()}`}
+              maxLength={1000}
+            />
+          </VoiceInput>
           <div className="mt-3 flex items-center gap-3">
             <label htmlFor="revise-page-count" className="text-xs font-semibold text-gray-600 dark:text-gray-400 shrink-0">Page count:</label>
             <input
@@ -878,15 +887,22 @@ function PageIllustration({
             <p className="text-[11px] text-gray-500 dark:text-gray-400 mb-1">
               Re-rolls match this book&rsquo;s original art style.
             </p>
-            <textarea
-              id={`redo-feedback-${page.page_number}`}
-              value={feedback}
-              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => onFeedbackChange(e.target.value)}
-              placeholder="e.g., warmer colors, add more stars, make the dragon smaller..."
+            <VoiceInput
+              kind="textarea"
+              label="What to change on re-roll"
               disabled={illustrating}
-              rows={3}
-              className="w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-xs focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 disabled:opacity-50 resize-none"
-            />
+              onTranscript={(text) => onFeedbackChange(appendTranscript(feedback, text))}
+            >
+              <textarea
+                id={`redo-feedback-${page.page_number}`}
+                value={feedback}
+                onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => onFeedbackChange(e.target.value)}
+                placeholder="e.g., warmer colors, add more stars, make the dragon smaller..."
+                disabled={illustrating}
+                rows={3}
+                className={`w-full px-2 py-1.5 rounded-lg border border-gray-200 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 text-xs focus:border-purple-400 focus:outline-none placeholder-gray-400 dark:placeholder-gray-500 disabled:opacity-50 resize-none ${voicePadding()}`}
+              />
+            </VoiceInput>
             <div className="mt-1.5 flex justify-end gap-2">
               {onShowVersions && (
                 <button
