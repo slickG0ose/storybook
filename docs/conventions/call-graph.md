@@ -44,6 +44,7 @@ called from; change a route's shape and this tells you the single file to update
 | `pages/MyBooks.tsx` | `/api/books/mine`, `/api/books/:id`, `:id/{publish,unpublish}` |
 | `pages/BookDetail.tsx` | `/api/books/:id/{illustrate,cover,revise,publish,unpublish,pdf}`, `:id/pages/:n`, `:id/illustrations/:n[/revert]`, `:id/versions[/:v/restore]`, `:id/characters/:i/portrait` |
 | `pages/CreateBook.tsx` | `/api/generate`, `/api/uploads/style-reference` |
+| `lib/useCastIllustration.ts` | no prefix of its own: the Create-a-Book cast step (`components/CastStep.tsx`) calls `GET /api/books/:id`, `:id/characters/:i/portrait`, `:id/cover` and `:id/illustrate`, the same routes `BookDetail` uses, so the cast is drawn before the first cover or page |
 | `pages/Checkout.tsx` | `POST /api/orders` |
 | `pages/OrderConfirmation.tsx` | `GET /api/orders/:id` |
 | `pages/Admin.tsx` | all of `/api/admin/*` (includes `/api/admin/feedback[/:id]`) |
@@ -59,8 +60,9 @@ Rules this table encodes:
 - **`components/` never calls `api()` directly.** It reaches the network through a
   context (`useAuth`, `useCart`) or a hook in `lib/` (`HeroArt.tsx` → `useHeroPool`).
   A `fetch` appearing under `components/` is the thing to push down.
-- **One owner per prefix.** `/api/books/:id` is the only path called from two pages
-  (`Home`, `MyBooks`, `BookDetail`) — everything else has exactly one caller.
+- **One owner per prefix.** `/api/books/:id` is the only path called from several pages
+  (`Home`, `MyBooks`, `BookDetail`); the cast step's hook (`lib/useCastIllustration`) shares
+  `BookDetail`'s portrait, cover and illustrate routes. Everything else has exactly one caller.
 - All URLs go through `api()` in `lib/apiBase.ts`, never a bare string — that is what
   makes this table greppable and what makes the prod cross-origin build work.
 
