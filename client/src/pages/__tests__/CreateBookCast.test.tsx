@@ -3,8 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
 import { AGE_RANGES } from '../../lib/ageRanges'
 import { CREATE_DRAFT_KEY } from '../../lib/createDraft'
-import { PER_IMAGE_COST_USD } from '../../lib/cost'
-import CreateBook, { coverModeCostLabel, fullModeCostLabel } from '../CreateBook'
+import CreateBook, { modePictureCount } from '../CreateBook'
 
 vi.mock('../../context/AuthContext', () => ({
   useAuth: () => ({
@@ -81,15 +80,15 @@ beforeEach(() => sessionStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
 describe('CreateBook — cast before pictures', () => {
-  it('prices both picture modes with one portrait per required character', () => {
-    expect(coverModeCostLabel(2)).toBe(`~$${(3 * PER_IMAGE_COST_USD).toFixed(2)} — 3 image AI calls`)
-    expect(fullModeCostLabel(5, 2)).toBe(`~$${(8 * PER_IMAGE_COST_USD).toFixed(2)} — 8 image AI calls`)
+  it('counts one portrait per required character in both picture modes', () => {
+    expect(modePictureCount('cover', 5, 2)).toBe(3)
+    expect(modePictureCount('full', 5, 2)).toBe(8)
   })
 
   it('writes the story text-only, draws the cast, then paints cover and pages with it', async () => {
     const { calls } = mockServer()
     renderApp()
-    fillWizard(/All images/)
+    fillWizard(/Every page/)
     fireEvent.click(screen.getByRole('button', { name: /Write My Story/ }))
 
     // The story request draws nothing: pictures wait for the cast.
@@ -118,7 +117,7 @@ describe('CreateBook — cast before pictures', () => {
   it('cover-only mode paints the cover and never calls bulk illustrate', async () => {
     const { calls } = mockServer()
     renderApp()
-    fillWizard(/Cover only/)
+    fillWizard(/Cover picture/)
     fireEvent.click(screen.getByRole('button', { name: /Write My Story/ }))
     await screen.findByRole('img', { name: 'Portrait of Fog' })
     fireEvent.click(screen.getByRole('button', { name: /Illustrate my book/ }))
@@ -130,7 +129,7 @@ describe('CreateBook — cast before pictures', () => {
   it('keeps Illustrate locked after a failed portrait until the user retries or skips', async () => {
     const { calls } = mockServer({ portraitStatus: 503 })
     renderApp()
-    fillWizard(/Cover only/)
+    fillWizard(/Cover picture/)
     fireEvent.click(screen.getByRole('button', { name: /Write My Story/ }))
     await screen.findByRole('button', { name: /Try again/ })
 
@@ -146,7 +145,7 @@ describe('CreateBook — cast before pictures', () => {
   it('quick mode still goes straight to the book with no cast step', async () => {
     const { calls } = mockServer()
     renderApp()
-    fillWizard(/No images/)
+    fillWizard(/Just the words/)
     fireEvent.click(screen.getByRole('button', { name: /Generate My Story/ }))
     await screen.findByText('Book page', undefined, { timeout: 3000 })
     expect(calls.map(c => c.url)).toEqual(['/api/generate'])

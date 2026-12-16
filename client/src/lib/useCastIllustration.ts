@@ -7,7 +7,7 @@ import type { Character } from '../types'
 /**
  * The cast step of Create a Book: the story is written, no picture has been drawn yet.
  * Portraits for the required characters are drawn first, and only then the cover (and,
- * in "All images" mode, every page), so the very first illustrations already carry the
+ * in "Every page" mode, every page), so the very first illustrations already carry the
  * cast's portraits as references instead of being drawn from text alone.
  *
  * Every call here goes to a route that already exists and is already spend-gated:
@@ -28,7 +28,7 @@ export type IllustrationMode = 'cover' | 'full'
 export const isRequiredCastRole = (role: string): boolean =>
   role === 'primary' || role === 'antagonist'
 
-/** Image calls the Illustrate button makes: the cover, plus every page in "All images". */
+/** Image calls the Illustrate button makes: the cover, plus every page in "Every page". */
 export const illustrateImageCount = (mode: IllustrationMode, pageCount: number): number =>
   mode === 'full' ? pageCount + 1 : 1
 
