@@ -108,10 +108,11 @@ What it gates when off:
 | Routes | `App.tsx` | `/cart`, `/checkout`, `/order/:id` are not registered and fall through to `NotFound` |
 | Cart provider | `context/CartContext.tsx` | The mount-time `fetchCart()` is skipped |
 | Author copy | `components/PublishStateBar.tsx`, `pages/MyBooks.tsx` | Wording drops "buy" and the receipt sentence |
+| Create, picture choice | `pages/CreateBook.tsx` | The cost line under the tiles says pictures cost a few cents and are on us while testing, with no dollar figure. With commerce on it gives the estimate for the chosen tile. The tiles themselves never show a price, only a picture count |
 
 **`CartProvider` and the session stay mounted with commerce off.** Only the mount fetch is gated. The provider still issues the `storybook-session` UUID, and `FeedbackDialog` reads `useCart().sessionId` for every feedback report. Do not unmount the provider or gate `getSessionId()` behind the flag — that is the session guardrail below.
 
-Not gated: AI generation cost labels ("Illustrate All (~$0.08)", "Regenerate ($0.04)") and the admin page's spend figures. Those are spend-meter numbers, not book prices.
+Not gated: the book page's AI generation cost labels ("Illustrate All (~$0.08)", "Regenerate ($0.04)") and the admin page's spend figures. Those are spend-meter numbers, not book prices.
 
 The flag is client-only. `/api/cart/*` and `/api/orders` stay reachable by direct API call.
 

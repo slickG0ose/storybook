@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
-import { Sparkles, Wand2, Loader2, Plus, X } from 'lucide-react'
+import { Sparkles, Wand2, Loader2, Plus, X, Check, Clock, Gift, Image as ImageIcon } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
 import { describeFailure, readErrorMessage } from '../lib/friendlyError'
 import { api } from '../lib/apiBase'
 import { authFetch } from '../lib/authFetch'
 import { useImageFallback } from '../hooks/useImageFallback'
-import { PER_IMAGE_COST_USD, fmtUsd, portraitStepCostNote } from '../lib/cost'
+import { PER_IMAGE_COST_USD, fmtUsd } from '../lib/cost'
+import { commerceEnabled } from '../lib/commerce'
 import { AGE_RANGES } from '../lib/ageRanges'
 import { loadCreateDraft, saveCreateDraft, clearCreateDraft } from '../lib/createDraft'
 import type { CreateDraft } from '../lib/createDraft'
@@ -58,17 +59,45 @@ const MAX_CAST = 6
 // of the constant from this page keep resolving.
 export { PER_IMAGE_COST_USD }
 
-// Cost-copy builders — all derive from PER_IMAGE_COST_USD. Both picture modes start by
-// drawing one portrait per required character (primary + antagonists), so `castPortraits`
-// is part of the price the user agrees to on this card.
-const imageCallsLabel = (n: number): string =>
-  `~${fmtUsd(n * PER_IMAGE_COST_USD)} — ${n} image AI call${n === 1 ? '' : 's'}`
-export const quickModeCostLabel = (): string => `$0 — no image AI calls`
-export const coverModeCostLabel = (castPortraits = 0): string => imageCallsLabel(castPortraits + 1)
-export const fullModeCostLabel = (pageCount: number, castPortraits = 0): string =>
-  imageCallsLabel(castPortraits + pageCount + 1) // portraits + cover + every page
+export type PreviewMode = 'quick' | 'cover' | 'full'
+
+// How many pictures a mode paints up front. Both picture modes start by drawing one
+// portrait per required character (primary + antagonists), so `castPortraits` counts.
+// The tiles show this count instead of a price; the dollar figure only appears in the
+// cost line below them (and only when commerce is on — see pictureCostNote).
+export const modePictureCount = (mode: PreviewMode, pageCount: number, castPortraits = 0): number => {
+  if (mode === 'quick') return 0
+  if (mode === 'cover') return castPortraits + 1 // portraits + cover
+  return castPortraits + pageCount + 1 // portraits + cover + every page
+}
+
+export const picturesLabel = (n: number): string =>
+  n === 0 ? 'No pictures' : `${n} picture${n === 1 ? '' : 's'}`
+
+// Rough wall-clock estimate shown on each tile.
+export const modeTimeLabel = (mode: PreviewMode, pictureCount: number): string => {
+  if (mode === 'quick') return 'About 15 seconds'
+  if (mode === 'cover') return 'About a minute'
+  return `About ${Math.max(2, Math.ceil(pictureCount * 20 / 60))} minutes`
+}
+
+// Dollar estimate for the chosen mode, derived from PER_IMAGE_COST_USD.
+export const modeCostEstimate = (pictureCount: number): string =>
+  `about ${fmtUsd(pictureCount * PER_IMAGE_COST_USD)}`
+
 export const laterClickCostNote = (): string =>
   `In all modes you can still generate or regenerate individual illustrations later from the book page. Each later click is ~${fmtUsd(PER_IMAGE_COST_USD)}.`
+
+// The one line under the tiles that talks about money. In the tester build (commerce off)
+// it says pictures cost a little and that testers don't pay; otherwise it gives the
+// estimate for the chosen mode.
+export const pictureCostNote = (commerce: boolean, pictureCount: number): string => {
+  if (!commerce) {
+    return "Each picture costs a few cents to paint. While you're testing, that's on us."
+  }
+  if (pictureCount === 0) return `This choice paints no pictures, so it adds no picture cost. ${laterClickCostNote()}`
+  return `This choice paints ${picturesLabel(pictureCount).toLowerCase()}, ${modeCostEstimate(pictureCount)}. ${laterClickCostNote()}`
+}
 
 type DraftCharacter = Character & { _id: number }
 
@@ -101,7 +130,7 @@ export default function CreateBook() {
   )
   const [ageRange, setAgeRange] = useState(() => draft?.ageRange ?? '')
   const [additionalDetails, setAdditionalDetails] = useState(() => draft?.additionalDetails ?? '')
-  const [previewMode, setPreviewMode] = useState<'quick' | 'cover' | 'full'>(() => draft?.previewMode ?? 'quick')
+  const [previewMode, setPreviewMode] = useState<PreviewMode>(() => draft?.previewMode ?? 'quick')
   const [pageCount, setPageCount] = useState<number>(() => draft?.pageCount ?? 5)
   const [styleReferenceUrl, setStyleReferenceUrl] = useState<string>(() => draft?.styleReferenceUrl ?? '')
   // A draft restored after its signed link expired would paint a broken image; the hook
@@ -199,6 +228,7 @@ export default function CreateBook() {
   const canAddMore = cast.length < MAX_CAST
   // One portrait per required character (primary + antagonists), drawn on step 4.
   const castPortraitCount = 1 + antagonists.length
+  const commerce = commerceEnabled()
 
   const updateCharacter = (id: number, patch: Partial<DraftCharacter>): void => {
     setCast(prev => prev.map(c => c._id === id ? { ...c, ...patch } : c))
@@ -604,44 +634,41 @@ export default function CreateBook() {
             </div>
 
             <div className="mt-6">
-              <h3 className="font-bold text-gray-800 dark:text-gray-100 font-display mb-2">Illustration Mode</h3>
+              <h3 className="font-bold text-gray-800 dark:text-gray-100 font-display mb-1">Pictures</h3>
               <p className="text-sm text-gray-500 dark:text-gray-400 mb-3">
-                Every mode generates the full story text and an illustration prompt for each page.
-                The difference is how many of those prompts we actually send to the image AI right now.
+                How many pictures should we paint right away? Every page gets a picture idea either
+                way, and you can paint more later from your book.
               </p>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                <PreviewModeCard
-                  selected={previewMode === 'quick'}
-                  onClick={() => setPreviewMode('quick')}
-                  label="No images (preview prompts)"
-                  time="~15s"
-                  cost={quickModeCostLabel()}
-                  description="Story + per-page illustration prompts. Zero image AI cost. Review the prompts first, then generate individual pages later."
-                />
-                <PreviewModeCard
-                  selected={previewMode === 'cover'}
-                  onClick={() => setPreviewMode('cover')}
-                  label="Cover only"
-                  time="~1 min"
-                  cost={coverModeCostLabel(castPortraitCount)}
-                  description="Story, then your cast's portraits, then a cover painted with them. Inner pages stay as prompts — generate them later if you like the cover."
-                />
-                <PreviewModeCard
-                  selected={previewMode === 'full'}
-                  onClick={() => setPreviewMode('full')}
-                  label="All images"
-                  time={`~${Math.max(2, Math.ceil((castPortraitCount + pageCount + 1) * 20 / 60))} min`}
-                  cost={fullModeCostLabel(pageCount, castPortraitCount)}
-                  description={`Story, then your cast's portraits, then the cover and all ${pageCount} pages painted with them.`}
-                />
+              <div role="group" aria-label="Pictures" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {PICTURE_CHOICES.map(choice => {
+                  const count = modePictureCount(choice.mode, pageCount, castPortraitCount)
+                  return (
+                    <PictureChoiceCard
+                      key={choice.mode}
+                      mode={choice.mode}
+                      selected={previewMode === choice.mode}
+                      onSelect={() => setPreviewMode(choice.mode)}
+                      title={choice.title}
+                      description={choice.description(pageCount)}
+                      time={modeTimeLabel(choice.mode, count)}
+                      pictures={picturesLabel(count)}
+                      pageCount={pageCount}
+                    />
+                  )
+                })}
               </div>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-2">
-                {laterClickCostNote()}
-              </p>
-              <p className="text-xs text-gray-400 dark:text-gray-500 mt-1">
-                With pictures, you meet your cast first: we draw {primary?.name.trim() || 'your main character'}
-                {antagonists.length > 0 && ' and each antagonist'}, you approve them, and every picture uses
-                those portraits from the start. {portraitStepCostNote(castPortraitCount)}
+              <p
+                data-testid="picture-cost-note"
+                className={`mt-3 flex items-start gap-2 text-xs rounded-xl px-3 py-2 ${
+                  commerce
+                    ? 'text-gray-500 dark:text-gray-400'
+                    : 'bg-amber-50 dark:bg-amber-900/20 text-amber-800 dark:text-amber-200'
+                }`}
+              >
+                {commerce
+                  ? <ImageIcon className="w-4 h-4 shrink-0 mt-px" aria-hidden="true" />
+                  : <Gift className="w-4 h-4 shrink-0 mt-px" aria-hidden="true" />}
+                <span>{pictureCostNote(commerce, modePictureCount(previewMode, pageCount, castPortraitCount))}</span>
               </p>
             </div>
 
@@ -790,30 +817,104 @@ function CharacterRow({ character, label, accent, showRelationship, onChange, on
   )
 }
 
-interface PreviewModeCardProps {
-  selected: boolean;
-  onClick: () => void;
-  label: string;
-  time: string;
-  cost: string;
-  description: string;
+// The three picture choices on step 3, cheapest first. Titles say what gets painted;
+// the page strip on each card shows it.
+const PICTURE_CHOICES: { mode: PreviewMode; title: string; description: (pageCount: number) => string }[] = [
+  {
+    mode: 'quick',
+    title: 'Just the words',
+    description: () => 'Your story, with a picture idea for each page. Paint any of them later.',
+  },
+  {
+    mode: 'cover',
+    title: 'Cover picture',
+    description: () => 'We draw your characters for you to approve, then paint the cover.',
+  },
+  {
+    mode: 'full',
+    title: 'Every page',
+    description: (pageCount) =>
+      `We draw your characters for you to approve, then paint the cover and all ${pageCount} pages.`,
+  },
+]
+
+// Pages drawn in the strip; longer books show the first few and a "+N".
+const STRIP_MAX_PAGES = 5
+
+/** A tiny row of book pages: the cover, then the inner pages. Painted ones are filled in. */
+function PageStrip({ mode, pageCount }: { mode: PreviewMode; pageCount: number }) {
+  const shown = Math.min(pageCount, STRIP_MAX_PAGES)
+  const painted = 'bg-gradient-to-br from-pink-300 to-purple-400 dark:from-pink-500 dark:to-purple-600 border-transparent'
+  const blank = 'bg-white dark:bg-gray-800 border-dashed border-gray-300 dark:border-gray-500'
+  const lines = (
+    <span className="flex flex-col gap-0.5 w-full px-0.5">
+      <span className="h-px bg-gray-300 dark:bg-gray-500" />
+      <span className="h-px w-2/3 bg-gray-300 dark:bg-gray-500" />
+    </span>
+  )
+  return (
+    <span aria-hidden="true" className="flex items-end gap-1">
+      <span className={`flex items-center w-6 h-8 rounded-sm border ${mode === 'quick' ? blank : painted}`}>
+        {mode === 'quick' && lines}
+      </span>
+      {Array.from({ length: shown }, (_, i) => (
+        <span key={i} className={`flex items-center w-4 h-6 rounded-sm border ${mode === 'full' ? painted : blank}`}>
+          {mode !== 'full' && lines}
+        </span>
+      ))}
+      {pageCount > shown && (
+        <span className="text-[10px] leading-none text-gray-400 dark:text-gray-500 pb-0.5">+{pageCount - shown}</span>
+      )}
+    </span>
+  )
 }
 
-function PreviewModeCard({ selected, onClick, label, time, cost, description }: PreviewModeCardProps) {
+interface PictureChoiceCardProps {
+  mode: PreviewMode;
+  selected: boolean;
+  onSelect: () => void;
+  title: string;
+  description: string;
+  time: string;
+  pictures: string;
+  pageCount: number;
+}
+
+function PictureChoiceCard({ mode, selected, onSelect, title, description, time, pictures, pageCount }: PictureChoiceCardProps) {
   return (
     <button
-      onClick={onClick}
-      className={`text-left p-3 rounded-2xl transition-all cursor-pointer border-2 ${
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={`relative flex flex-col gap-2 text-left p-3 rounded-2xl transition-all cursor-pointer border-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400 dark:focus-visible:ring-purple-300 ${
         selected
           ? 'border-pink-500 bg-pink-50 dark:bg-pink-900/30 shadow-md'
           : 'border-gray-100 dark:border-gray-700 bg-gray-50 dark:bg-gray-700/50 hover:border-pink-200 dark:hover:border-pink-700'
       }`}
     >
-      <div className="flex items-baseline justify-between mb-1">
-        <span className="font-bold text-gray-800 dark:text-gray-100">{label}</span>
-        <span className="text-xs text-gray-500 dark:text-gray-400">{time} · {cost}</span>
-      </div>
-      <p className="text-xs text-gray-600 dark:text-gray-400 leading-snug">{description}</p>
+      <span
+        aria-hidden="true"
+        className={`absolute top-3 right-3 flex items-center justify-center w-5 h-5 rounded-full border-2 ${
+          selected
+            ? 'bg-pink-500 border-pink-500 text-white'
+            : 'border-gray-300 dark:border-gray-500 text-transparent'
+        }`}
+      >
+        <Check className="w-3 h-3" strokeWidth={3} />
+      </span>
+      <PageStrip mode={mode} pageCount={pageCount} />
+      <span className="font-bold text-gray-800 dark:text-gray-100 pr-6">{title}</span>
+      <span className="text-xs text-gray-600 dark:text-gray-400 leading-snug">{description}</span>
+      <span className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+        <span className="inline-flex items-center gap-1">
+          <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+          {time}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+          {pictures}
+        </span>
+      </span>
     </button>
   )
 }

@@ -7,9 +7,10 @@ import { AGE_RANGES } from '../../lib/ageRanges'
 import { CREATE_DRAFT_KEY } from '../../lib/createDraft'
 import { FakeRecognition, installFakeRecognition, uninstallFakeRecognition } from '../../test/fakeRecognition'
 import CreateBook, {
-  quickModeCostLabel,
-  coverModeCostLabel,
-  fullModeCostLabel,
+  modePictureCount,
+  modeCostEstimate,
+  picturesLabel,
+  pictureCostNote,
   laterClickCostNote,
 } from '../CreateBook'
 
@@ -27,28 +28,40 @@ vi.mock('../../context/AuthContext', () => ({
 beforeEach(() => sessionStorage.clear())
 
 describe('CreateBook — cost copy', () => {
-  it('quick mode reports zero image AI cost', () => {
-    expect(quickModeCostLabel()).toBe('$0 — no image AI calls')
+  it('quick mode paints no pictures', () => {
+    expect(modePictureCount('quick', 5, 2)).toBe(0)
+    expect(picturesLabel(0)).toBe('No pictures')
   })
 
-  it('cover mode reports a single image at the per-image cost', () => {
-    expect(coverModeCostLabel()).toBe(`~$${PER_IMAGE_COST_USD.toFixed(2)} — 1 image AI call`)
+  it('cover mode paints one portrait per required character plus the cover', () => {
+    expect(modePictureCount('cover', 5)).toBe(1)
+    expect(modePictureCount('cover', 5, 2)).toBe(3)
+    expect(picturesLabel(1)).toBe('1 picture')
   })
 
-  it('full mode cost scales with pageCount (cover + every page) from the per-image constant', () => {
-    // 5 pages -> 6 images (cover + 5 pages) -> 6 * PER_IMAGE_COST_USD
-    const fiveImages = (5 + 1) * PER_IMAGE_COST_USD
-    expect(fullModeCostLabel(5)).toBe(`~$${fiveImages.toFixed(2)} — 6 image AI calls`)
+  it('full mode count scales with pageCount (portraits + cover + every page)', () => {
+    expect(modePictureCount('full', 5)).toBe(6)
+    expect(modePictureCount('full', 10, 2)).toBe(13)
+    expect(modePictureCount('full', 8) - modePictureCount('full', 7)).toBe(1)
+  })
 
-    // 10 pages -> 11 images
-    const elevenImages = (10 + 1) * PER_IMAGE_COST_USD
-    expect(fullModeCostLabel(10)).toBe(`~$${elevenImages.toFixed(2)} — 11 image AI calls`)
-
-    // The displayed figure is derived from the constant, not a hard-coded literal:
-    // bumping pageCount by 1 adds exactly one PER_IMAGE_COST_USD.
-    const a = parseFloat(fullModeCostLabel(7).match(/\$([\d.]+)/)![1]!)
-    const b = parseFloat(fullModeCostLabel(8).match(/\$([\d.]+)/)![1]!)
+  it('cost estimate is derived from the per-image constant', () => {
+    expect(modeCostEstimate(6)).toBe(`about $${(6 * PER_IMAGE_COST_USD).toFixed(2)}`)
+    const a = parseFloat(modeCostEstimate(7).match(/\$([\d.]+)/)![1]!)
+    const b = parseFloat(modeCostEstimate(8).match(/\$([\d.]+)/)![1]!)
     expect(b - a).toBeCloseTo(PER_IMAGE_COST_USD, 5)
+  })
+
+  it('cost note quotes the estimate when commerce is on', () => {
+    expect(pictureCostNote(true, 3)).toContain(`3 pictures, about $${(3 * PER_IMAGE_COST_USD).toFixed(2)}`)
+    expect(pictureCostNote(true, 0)).toContain('no pictures')
+  })
+
+  it('cost note has no dollar figure in the tester build and says testers do not pay', () => {
+    const note = pictureCostNote(false, 8)
+    expect(note).not.toMatch(/\$/)
+    expect(note).toMatch(/few cents/)
+    expect(note).toMatch(/on us/)
   })
 
   it('later-click note quotes the per-image constant', () => {
@@ -284,5 +297,56 @@ describe('CreateBook — voice typing', () => {
     act(() => FakeRecognition.latest().say('a lesson about sharing'))
 
     expect(screen.getByRole('textbox', { name: 'Special requests' })).toHaveValue('a lesson about sharing')
+  })
+})
+
+// Step 3 picture choice: no price on any tile; the one cost line depends on the commerce flag.
+const renderAtStepThree = (): void => {
+  renderAtStepTwo()
+  fireEvent.change(screen.getByPlaceholderText('Name (e.g., Luna)'), { target: { value: 'Luna' } })
+  fireEvent.click(screen.getByRole('button', { name: `Ages ${AGE_RANGES[0]!}` }))
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+}
+
+describe('CreateBook — picture choice', () => {
+  it('shows three choices with picture counts and no price on any tile', () => {
+    renderAtStepThree()
+    const choices = screen.getAllByRole('button', { name: /Just the words|Cover picture|Every page/ })
+    expect(choices).toHaveLength(3)
+    for (const choice of choices) expect(choice.textContent).not.toMatch(/\$/)
+    // One portrait (Luna) + cover; one portrait + cover + 5 pages.
+    expect(screen.getByRole('button', { name: /Cover picture/ }).textContent).toContain('2 pictures')
+    expect(screen.getByRole('button', { name: /Every page/ }).textContent).toContain('7 pictures')
+  })
+
+  it('marks the chosen tile as pressed', () => {
+    renderAtStepThree()
+    const cover = screen.getByRole('button', { name: /Cover picture/ })
+    expect(cover).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(cover)
+    expect(cover).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /Just the words/ })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('cost line gives the estimate for the chosen tile when commerce is on', () => {
+    renderAtStepThree()
+    fireEvent.click(screen.getByRole('button', { name: /Every page/ }))
+    expect(screen.getByTestId('picture-cost-note').textContent).toContain(
+      `7 pictures, about $${(7 * PER_IMAGE_COST_USD).toFixed(2)}`,
+    )
+  })
+
+  describe('with commerce off (tester build)', () => {
+    beforeEach(() => vi.stubEnv('VITE_COMMERCE_ENABLED', 'false'))
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('says pictures cost a little and that testers do not pay, with no dollar figure', () => {
+      renderAtStepThree()
+      fireEvent.click(screen.getByRole('button', { name: /Every page/ }))
+      const note = screen.getByTestId('picture-cost-note').textContent ?? ''
+      expect(note).toMatch(/few cents/)
+      expect(note).toMatch(/on us/)
+      expect(note).not.toMatch(/\$/)
+    })
   })
 })

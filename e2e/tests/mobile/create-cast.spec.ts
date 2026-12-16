@@ -68,7 +68,14 @@ test.describe('Create a Book: cast before pictures', () => {
       await page.getByPlaceholder(/^Name/).nth(1).fill('Fog');
       await page.getByRole('button', { name: 'Ages 4-7' }).click();
       await page.getByRole('button', { name: 'Next' }).click();
-      await page.getByRole('button', { name: /Cover only/ }).click();
+
+      // Step 3 picture choice: fits the phone, each tile is a full-size tap target,
+      // and no tile carries a price.
+      await expect(page.getByRole('group', { name: 'Pictures' })).not.toContainText('$');
+      await expectNoHorizontalOverflow(page);
+      await expectTapTargets(page, 'main [aria-label="Pictures"] button');
+
+      await page.getByRole('button', { name: /Cover picture/ }).click();
       await page.getByRole('button', { name: /Write My Story/ }).click();
 
       await expect(page.getByRole('heading', { name: 'Meet your cast' })).toBeVisible();

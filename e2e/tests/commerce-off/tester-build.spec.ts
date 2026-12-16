@@ -96,3 +96,28 @@ test.describe('Commerce off: commerce routes are not registered', () => {
     });
   }
 });
+
+test.describe('Commerce off: Create a Book picture choice', () => {
+  test('shows no price on the picture tiles and tells testers pictures are on us, in both themes', async ({ page }) => {
+    // Step 3 is reachable signed out; the wizard draft keeps it across the theme reloads.
+    await page.goto('/create');
+    await page.getByRole('button', { name: /Adventure/ }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByPlaceholder(/^Name/).first().fill('Luna');
+    await page.getByRole('button', { name: 'Ages 4-7' }).click();
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    await forEachTheme(page, async () => {
+      const choices = page.getByRole('group', { name: 'Pictures' });
+      await expect(choices.getByRole('button')).toHaveCount(3);
+      await choices.getByRole('button', { name: /Every page/ }).click();
+
+      await expect(choices).not.toContainText('$');
+      await expect(page.getByTestId('picture-cost-note')).toContainText('on us');
+      await expect(page.getByTestId('picture-cost-note')).not.toContainText('$');
+
+      await expectNoHorizontalOverflow(page);
+      await expectTapTargets(page, 'main [aria-label="Pictures"] button', PRIMARY_TAP_MIN);
+    });
+  });
+});
