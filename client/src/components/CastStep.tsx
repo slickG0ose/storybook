@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { Loader2, Paintbrush, RefreshCw, Users } from 'lucide-react'
 import { api } from '../lib/apiBase'
-import { PER_IMAGE_COST_USD, fmtUsd } from '../lib/cost'
-import { illustrateImageCount, requiredCastIndexes, useCastIllustration } from '../lib/useCastIllustration'
+import { requiredCastIndexes, useCastIllustration } from '../lib/useCastIllustration'
 import type { CastBook, IllustrationMode } from '../lib/useCastIllustration'
 import VoiceInput from './VoiceInput'
 import { appendTranscript, voicePadding } from '../lib/speechInput'
@@ -13,7 +12,6 @@ interface CastStepProps {
   /** The book as /api/generate returned it; null when resuming from a saved draft. */
   initialBook: CastBook | null
   mode: IllustrationMode
-  pageCount: number
   /** The cover (and pages) are drawn: open the book. */
   onIllustrated: () => void
   /** Leave without drawing anything more; the book keeps its text. */
@@ -27,15 +25,14 @@ const ROLE_LABEL: Record<string, string> = { primary: 'Main character', antagoni
  * written; this is where the cast is drawn and approved *before* any page or cover, so
  * the first illustrations already use the portraits.
  */
-export default function CastStep({ token, bookId, initialBook, mode, pageCount, onIllustrated, onOpenBook }: CastStepProps) {
+export default function CastStep({ token, bookId, initialBook, mode, onIllustrated, onOpenBook }: CastStepProps) {
   const cast = useCastIllustration(token, bookId, initialBook, mode)
   const [feedback, setFeedback] = useState<Record<number, string>>({})
   const [skipPortraits, setSkipPortraits] = useState(false)
 
   const { book } = cast
   const busy = cast.drawing !== null || cast.illustrating
-  const imageCount = illustrateImageCount(mode, pageCount)
-  const illustrateLabel = `Illustrate my book (~${fmtUsd(imageCount * PER_IMAGE_COST_USD)})`
+  const illustrateLabel = 'Illustrate my book'
 
   const handleIllustrate = async (): Promise<void> => {
     if (await cast.illustrate()) onIllustrated()
@@ -131,7 +128,7 @@ export default function CastStep({ token, bookId, initialBook, mode, pageCount, 
                     className="mt-1 inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 px-2 py-1 rounded-lg text-xs font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-100 dark:hover:bg-purple-900/40 cursor-pointer bg-transparent border-none disabled:opacity-40 disabled:cursor-default"
                   >
                     <RefreshCw size={12} />
-                    {character.portrait_url ? 'Redraw' : error ? 'Try again' : 'Draw'} ({fmtUsd(PER_IMAGE_COST_USD)})
+                    {character.portrait_url ? 'Redraw' : error ? 'Try again' : 'Draw'}
                   </button>
                 </div>
               </li>

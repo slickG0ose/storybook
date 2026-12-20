@@ -11,7 +11,7 @@ import { authFetch } from '../lib/authFetch'
 import { downloadBookPdf } from '../lib/bookPdf'
 import { commerceEnabled } from '../lib/commerce'
 import { resolveReaderTypography } from '../lib/typography'
-import { PER_IMAGE_COST_USD, fmtUsd, portraitStepCostNote } from '../lib/cost'
+import { portraitStepCostNote } from '../lib/cost'
 import type { BookWithPages, BookVersion, FontFamily, IllustrationVersion, Page, TextSize } from '../types'
 import BookSpread from '../components/BookSpread'
 import FallbackImage from '../components/FallbackImage'
@@ -860,7 +860,7 @@ export default function BookDetail() {
                   className="flex items-center gap-2 px-5 py-3 rounded-xl font-bold bg-purple-500 hover:bg-purple-600 text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default"
                 >
                   {illustrating ? <Loader2 size={16} className="animate-spin" /> : <Paintbrush size={16} />}
-                  {illustrating ? 'Illustrating...' : `Illustrate All (~$${(pages.filter(p => !p.illustration_url).length * 0.04).toFixed(2)})`}
+                  {illustrating ? 'Illustrating...' : 'Illustrate All'}
                 </button>
               )}
               {isDraft && isOwner && !book.cover_url && (
@@ -871,7 +871,7 @@ export default function BookDetail() {
                   className="flex items-center gap-2 px-5 py-3 rounded-xl font-bold bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500 text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default"
                 >
                   {makingCover ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={16} />}
-                  {makingCover ? 'Making a cover...' : 'Make a cover (~$0.04)'}
+                  {makingCover ? 'Making a cover...' : 'Make a cover'}
                 </button>
               )}
               {isDraft && isOwner && !canBulkIllustrate && (
@@ -1036,7 +1036,7 @@ export default function BookDetail() {
                         {generating ? <Loader2 size={14} className="animate-spin" /> : <Paintbrush size={14} />}
                         {generating
                           ? 'Generating...'
-                          : `${character.portrait_url ? 'Regenerate' : 'Generate portrait'} (${fmtUsd(PER_IMAGE_COST_USD)})`}
+                          : character.portrait_url ? 'Regenerate' : 'Generate portrait'}
                       </button>
                     </div>
                     {err && (

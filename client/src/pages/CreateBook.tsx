@@ -353,7 +353,6 @@ export default function CreateBook() {
           bookId={bookId}
           initialBook={storyBook}
           mode={previewMode === 'full' ? 'full' : 'cover'}
-          pageCount={pageCount}
           onIllustrated={() => openBook(bookId)}
           onOpenBook={() => openBook(bookId)}
         />

@@ -1655,12 +1655,13 @@ describe('BookDetail — commerce off', () => {
     expect(screen.queryByText(/\$\d/)).not.toBeInTheDocument()
   })
 
-  it('still shows the "Illustrate All" cost label on an owner\'s draft', async () => {
+  it('shows "Illustrate All" on an owner\'s draft with no price in the label', async () => {
     setupFetchMock({})
     renderBookDetail()
 
-    // baseBook is the signed-in user's draft with two unillustrated pages: 2 x $0.04.
-    expect(await screen.findByRole('button', { name: 'Illustrate All (~$0.08)' })).toBeInTheDocument()
+    // baseBook is the signed-in user's draft with two unillustrated pages. Button labels
+    // carry no price; the confirm before a bulk run still gives the estimate.
+    expect(await screen.findByRole('button', { name: 'Illustrate All' })).toBeInTheDocument()
   })
 })
 
