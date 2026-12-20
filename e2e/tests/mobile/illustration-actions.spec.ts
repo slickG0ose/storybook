@@ -20,7 +20,7 @@ import {
  * for one height assertion. They are separate tests, though — different containers, and a
  * regression in one would not surface in the other.
  *
- * The row holds up to four controls at once — "Illustrate All (~$0.08)", the "Approve cast
+ * The row holds up to four controls at once — "Illustrate All", the "Approve cast
  * to illustrate with consistent characters." notice with its "Skip portraits" escape hatch,
  * and "Download PDF" — inside a single `flex items-center gap-3` with no wrap. At 393px the
  * last control was pushed past the container edge and clipped.
@@ -110,7 +110,7 @@ test.describe('Illustration actions on mobile', () => {
    *
    * The selector matches on `aria-label` rather than visible text on purpose. The label is
    * `Generate portrait for Pip` / `Regenerate portrait for Pip` regardless of state, while
-   * the visible text swaps between `Generate portrait ($0.04)` and `Regenerate ($0.04)`
+   * the visible text swaps between `Generate portrait` and `Regenerate`
    * depending on whether the character has a `portrait_url`. A text selector here would
    * silently stop matching the moment a fixture gave Pip a portrait — which is exactly the
    * trap #161 flagged in `reader-view.spec.ts`, and there is no reason to rebuild it here.

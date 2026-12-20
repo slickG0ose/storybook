@@ -112,7 +112,7 @@ What it gates when off:
 
 **`CartProvider` and the session stay mounted with commerce off.** Only the mount fetch is gated. The provider still issues the `storybook-session` UUID, and `FeedbackDialog` reads `useCart().sessionId` for every feedback report. Do not unmount the provider or gate `getSessionId()` behind the flag — that is the session guardrail below.
 
-Not gated: the book page's AI generation cost labels ("Illustrate All (~$0.08)", "Regenerate ($0.04)") and the admin page's spend figures. Those are spend-meter numbers, not book prices.
+Not gated: the book page's AI generation cost notes (the cast panel's portrait note, the bulk "Illustrate All" confirm and the button tooltips) and the admin page's spend figures. Those are spend-meter numbers, not book prices. Button labels themselves carry no price in any build.
 
 The flag is client-only. `/api/cart/*` and `/api/orders` stay reachable by direct API call.
 

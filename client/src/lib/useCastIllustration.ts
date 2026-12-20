@@ -28,10 +28,6 @@ export type IllustrationMode = 'cover' | 'full'
 export const isRequiredCastRole = (role: string): boolean =>
   role === 'primary' || role === 'antagonist'
 
-/** Image calls the Illustrate button makes: the cover, plus every page in "Every page". */
-export const illustrateImageCount = (mode: IllustrationMode, pageCount: number): number =>
-  mode === 'full' ? pageCount + 1 : 1
-
 /** Indexes (into `characters`) of the characters whose portraits feed the illustrations. */
 export const requiredCastIndexes = (characters: Character[]): number[] =>
   characters.flatMap((c, i) => (isRequiredCastRole(c.role) ? [i] : []))

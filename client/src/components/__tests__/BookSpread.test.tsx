@@ -645,7 +645,7 @@ describe('BookSpread — re-roll style hint', () => {
     renderSpread({ book: illustratedBook, isOwner: true, isDraft: true, onShowVersions: vi.fn() })
     await goToFirstStoryPage()
 
-    // `Redo` spends ~$0.04 on a real image generation and says so in its own label, so
+    // `Redo` spends ~$0.04 on a real image generation, so
     // it is PRIMARY_TAP_MIN (44px, Apple HIG), not the 24px navbar-chrome floor.
     const redo = screen.getByRole('button', { name: /Redo/ })
     expect(redo.className).toContain('min-h-11')
