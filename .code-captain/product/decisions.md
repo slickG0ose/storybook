@@ -4,6 +4,38 @@ Append-only log. Newest entries on top. Each entry should answer: *what was deci
 
 ---
 
+## ADR-041 — Nano Banana 3 draws new books, and a book's pin now picks the reference model too
+
+**Date:** 2026-12-25
+**Status:** Accepted. Nick approved the paid-model swap and the spec on 2026-12-25, in chat.
+**Scope:** `nano-banana-3-swap` spec ([PR #262](https://github.com/slickG0ose/storybook/pull/262)). Files: `server/src/services/{imagePin,illustrations,spend}.ts`, `server/src/services/providers/fal.ts`. Spec at [.code-captain/specs/nano-banana-3-swap/spec.md](../specs/nano-banana-3-swap/spec.md). Amends [[ADR-007]] decision 4 and [[ADR-013]] decision 8.
+
+### Decision
+
+1. **A book with no art is pinned to `google/nano-banana-3/edit` on Fal.** `FAL_IMAGE_MODEL=fal-ai/flux-pro/v1.1` rolls new books back to Flux.
+2. **The pin picks the model for calls with reference images.** Before, every Fal call with references went to Kontext. Now only books not pinned to Nano Banana 3 do, so an existing book keeps its look.
+3. **Calls with no references stay on Flux Pro 1.1 under both pins.** In the create flow that is a character's first portrait. This is the combination the model test measured.
+4. **The default for new books and the guess for old ones are separate** (`DEFAULT_MODEL`, `LEGACY_MODEL`). Old Fal books without a recorded model were drawn on Flux.
+5. **Nano Banana 3 books send up to 10 references;** Flux books keep the cap of 3.
+6. **A picture on a Nano Banana 3 book is metered at 6¢.** Fal bills by token; its sample call is about 4.1¢ before reference images. One real book averaged about 5.3¢ (range 4.7 to 6.5), going by Fal's billable-units header.
+
+### Why
+
+In a side-by-side test on two seed books (one try per picture, judged by eye), Kontext swapped outfits, dropped characters and drew the wrong one. Nano Banana 3 kept them all recognisable and carried a portrait edit through to the page.
+
+### Alternatives considered
+
+- **FLUX 3 Image Edit:** duplicated a character, was about twice as slow, and its content checker refused the app's edit wording.
+- **Moving existing Fal books over:** a redrawn page would stop matching its book, the bug [[ADR-013]] fixed.
+
+### Consequences
+
+- Pictures take about 16 seconds, up from 8.
+- Drafts that already have art keep the old model. Testers see the change only in new books.
+- First portraits are over-counted by 2¢, which is the safe direction.
+
+---
+
 ## ADR-040 — Media dependencies and the uploads keyspace: `s3-request-presigner`, `express-rate-limit`, and a reserved `uploads/` prefix
 
 **Date:** 2026-11-17

@@ -6,6 +6,8 @@ import { resetDatabase } from '../../__tests__/setup';
 import {
   PROVIDER_CUTOVER_AT,
   DEFAULT_MODEL,
+  LEGACY_MODEL,
+  NANO_BANANA_3,
   currentImagePin,
   earliestArtAt,
   resolveImagePin,
@@ -100,8 +102,13 @@ describe('imagePin service', () => {
   });
 
   describe('currentImagePin', () => {
-    it('defaults to fal + flux-pro v1.1 when IMAGE_PROVIDER is unset', () => {
+    it('defaults to fal + Nano Banana 3 when IMAGE_PROVIDER is unset', () => {
       delete process.env.IMAGE_PROVIDER;
+      expect(currentImagePin()).toEqual({ provider: 'fal', model: 'google/nano-banana-3/edit' });
+    });
+
+    it('FAL_IMAGE_MODEL rolls new books back to Flux', () => {
+      process.env.FAL_IMAGE_MODEL = 'fal-ai/flux-pro/v1.1';
       expect(currentImagePin()).toEqual({ provider: 'fal', model: 'fal-ai/flux-pro/v1.1' });
     });
 
@@ -127,13 +134,18 @@ describe('imagePin service', () => {
       expect(pin).toEqual({ provider: 'openai', model: 'gpt-image-1' });
     });
 
-    it('falls back to DEFAULT_MODEL when the pinned model is null', async () => {
+    it('treats a fal pin with no recorded model as Flux, not as the new default', async () => {
+      const pin = await resolveImagePin({ id: BOOK_ID, image_provider: 'fal', image_model: null });
+      expect(pin).toEqual({ provider: 'fal', model: 'fal-ai/flux-pro/v1.1' });
+    });
+
+    it('falls back to LEGACY_MODEL when the pinned model is null', async () => {
       const pin = await resolveImagePin({
         id: BOOK_ID,
         image_provider: 'openai',
         image_model: null,
       });
-      expect(pin).toEqual({ provider: 'openai', model: DEFAULT_MODEL.openai });
+      expect(pin).toEqual({ provider: 'openai', model: LEGACY_MODEL.openai });
     });
 
     it('does not run inference at all when the book is already pinned', async () => {
@@ -230,7 +242,7 @@ describe('imagePin service', () => {
       expect(await earliestArtAt(BOOK_ID)).toBeNull();
       expect(await resolveImagePin(unpinned)).toEqual({
         provider: 'fal',
-        model: 'fal-ai/flux-pro/v1.1',
+        model: NANO_BANANA_3,
       });
     });
 
@@ -298,7 +310,7 @@ describe('imagePin service', () => {
       const pin = await resolveAndPinImagePin(unpinned);
 
       // The call still resolves — this request runs on the env default.
-      expect(pin).toEqual({ provider: 'fal', model: 'fal-ai/flux-pro/v1.1' });
+      expect(pin).toEqual({ provider: 'fal', model: NANO_BANANA_3 });
 
       const row = await prisma.book.findUnique({ where: { id: BOOK_ID } });
       expect(row?.image_provider).toBeNull();

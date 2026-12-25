@@ -301,7 +301,7 @@ Make the story warm, engaging, and age-appropriate. Use vivid but simple languag
     let quotaExhausted = false;
 
     if ((previewMode === 'cover' || previewMode === 'full') && isImageGenConfigured(pin.provider)) {
-      const coverDecision = await checkQuota(user.id, 'cover', isAdmin, new Date(), pin.provider);
+      const coverDecision = await checkQuota(user.id, 'cover', isAdmin, new Date(), pin);
       if (!coverDecision.allowed) {
         quotaExhausted = true;
       } else {
@@ -315,7 +315,7 @@ Make the story warm, engaging, and age-appropriate. Use vivid but simple languag
         { pin },
       );
       if (coverUrl) {
-        await recordUsage(user.id, 'cover', pin.provider);
+        await recordUsage(user.id, 'cover', pin);
         // Fold the pin into the update that persists the cover, so the returned
         // body carries the real pin rather than a stale null.
         book = await prisma.book.update({
@@ -330,7 +330,7 @@ Make the story warm, engaging, and age-appropriate. Use vivid but simple languag
 
     if (previewMode === 'full' && isImageGenConfigured(pin.provider) && !quotaExhausted) {
       for (const page of book.pages) {
-        const pageDecision = await checkQuota(user.id, 'illustration', isAdmin, new Date(), pin.provider);
+        const pageDecision = await checkQuota(user.id, 'illustration', isAdmin, new Date(), pin);
         if (!pageDecision.allowed) {
           // Partial result rather than a hard failure: the user keeps the
           // story and whatever images were generated. Surfaced via
@@ -349,7 +349,7 @@ Make the story warm, engaging, and age-appropriate. Use vivid but simple languag
           { pin },
         );
         if (url) {
-          await recordUsage(user.id, 'illustration', pin.provider);
+          await recordUsage(user.id, 'illustration', pin);
           // First successful image for this book (the cover may have failed or
           // been skipped) — record what drew it. Idempotent, so the second page
           // through here is a no-op.

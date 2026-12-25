@@ -126,7 +126,11 @@ describe('enforce, local backend', () => {
     expect((await request(buildApp()).get(asUpload)).status).toBe(403);
     const otherKey = signed.replace('page-1-v1', 'page-2-v1');
     expect((await request(buildApp()).get(otherKey)).status).toBe(403);
-    const tampered = signed.replace(/s=./, 's=A');
+    // Flip the signature's first character to a different one. A fixed 's=A'
+    // left the link untouched whenever the real signature began with 'A'
+    // (1 run in 64), which made this test fail at random.
+    const tampered = signed.replace(/s=(.)/, (_m, c: string) => `s=${c === 'A' ? 'B' : 'A'}`);
+    expect(tampered).not.toBe(signed);
     expect((await request(buildApp()).get(tampered)).status).toBe(403);
   });
 

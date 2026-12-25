@@ -1,4 +1,5 @@
 import type { ImageGenerator, ImageGenOptions } from '../illustrations';
+import { NANO_BANANA_3 } from '../imagePin';
 import { getStorage } from '../storage';
 
 // Reference portraits are stored at key '<bookId>/portrait-<slot>.png' and
@@ -59,10 +60,15 @@ interface FalRunResponse {
  * The pin wins because a book that already has art must keep re-rolling on the
  * model that made it, whatever the environment currently defaults to.
  *
- * Neither the pin nor FAL_IMAGE_MODEL touches the reference-bearing path: it
- * always selects Kontext (ADR-007 dec 4, unchanged), because the prompt-only
- * base models cannot take an input image. The pin picks the provider FAMILY;
- * the reference count still picks the model within it.
+ * Books pinned to Nano Banana 3 (the default for new books since Dec 2026):
+ *   - no references   -> fal-ai/flux-pro/v1.1, as above. Only a character's first
+ *                        portrait takes this path in the app's create flow.
+ *   - 1+ references   -> google/nano-banana-3/edit
+ *                        body { prompt, image_urls, aspect_ratio, resolution,
+ *                               output_format }
+ * Every other pin sends references to Kontext (ADR-007 dec 4), so a book drawn on
+ * Flux keeps matching itself. FAL_IMAGE_MODEL only reaches here through the pin
+ * (currentImagePin) or as the prompt-only fallback for an unpinned call.
  */
 export class FalImageGenerator implements ImageGenerator {
   readonly name = 'fal' as const;
@@ -77,14 +83,26 @@ export class FalImageGenerator implements ImageGenerator {
     // (prompt-only). The no-reference branch is byte-identical to IV1.
     let modelId: string;
     let body: Record<string, unknown>;
+    const nanoBanana = this.baseModel === NANO_BANANA_3;
     if (references.length === 0) {
       // `||` rather than `??` throughout, so an empty-string override falls
       // through to the default exactly as it does today.
-      modelId = this.baseModel || process.env.FAL_IMAGE_MODEL || 'fal-ai/flux-pro/v1.1';
+      modelId = nanoBanana
+        ? 'fal-ai/flux-pro/v1.1'
+        : this.baseModel || process.env.FAL_IMAGE_MODEL || 'fal-ai/flux-pro/v1.1';
       body = {
         prompt,
         image_size: 'square_hd',
         num_images: 1,
+        output_format: 'png',
+      };
+    } else if (nanoBanana) {
+      modelId = NANO_BANANA_3;
+      body = {
+        prompt,
+        image_urls: await Promise.all(references.map(toDataUri)),
+        aspect_ratio: '1:1',
+        resolution: '1K',
         output_format: 'png',
       };
     } else if (references.length === 1) {

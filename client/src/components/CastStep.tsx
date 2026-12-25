@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Loader2, Paintbrush, RefreshCw, Users } from 'lucide-react'
 import { api } from '../lib/apiBase'
-import { requiredCastIndexes, useCastIllustration } from '../lib/useCastIllustration'
+import { castIndexes, requiredCastIndexes, useCastIllustration } from '../lib/useCastIllustration'
 import type { CastBook, IllustrationMode } from '../lib/useCastIllustration'
 import VoiceInput from './VoiceInput'
 import { appendTranscript, voicePadding } from '../lib/speechInput'
@@ -18,7 +18,11 @@ interface CastStepProps {
   onOpenBook: () => void
 }
 
-const ROLE_LABEL: Record<string, string> = { primary: 'Main character', antagonist: 'Antagonist' }
+const ROLE_LABEL: Record<string, string> = {
+  primary: 'Main character',
+  antagonist: 'Antagonist',
+  supporting: 'Supporting character',
+}
 
 /**
  * Step 4 of Create a Book, shown only when the user asked for pictures. The story is
@@ -77,7 +81,7 @@ export default function CastStep({ token, bookId, initialBook, mode, onIllustrat
 
       {book && (
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4" aria-label="Cast portraits">
-          {requiredCastIndexes(book.characters).map(index => {
+          {castIndexes(book.characters).map(index => {
             const character = book.characters[index]!
             const drawing = cast.drawing === index
             const error = cast.portraitErrors[index]
@@ -135,12 +139,6 @@ export default function CastStep({ token, bookId, initialBook, mode, onIllustrat
             )
           })}
         </ul>
-      )}
-
-      {book && book.characters.some(c => c.role === 'supporting') && (
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">
-          Supporting characters are drawn from their descriptions.
-        </p>
       )}
 
       {cast.illustrateError && (

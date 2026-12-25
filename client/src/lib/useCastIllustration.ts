@@ -6,13 +6,14 @@ import type { Character } from '../types'
 
 /**
  * The cast step of Create a Book: the story is written, no picture has been drawn yet.
- * Portraits for the required characters are drawn first, and only then the cover (and,
+ * A portrait for every character in the cast is drawn first, and only then the cover (and,
  * in "Every page" mode, every page), so the very first illustrations already carry the
  * cast's portraits as references instead of being drawn from text alone.
  *
  * Every call here goes to a route that already exists and is already spend-gated:
- * `/characters/:i/portrait`, `/cover` and `/illustrate`. Those routes feed the required
- * portraits to the image provider themselves (`collectRequiredPortraitRefs`).
+ * `/characters/:i/portrait`, `/cover` and `/illustrate`. Those routes pick which portraits
+ * go to the image provider themselves (`selectCastPortraitRefs`): the main character and
+ * antagonist on every picture, a supporting character on the pictures that name them.
  */
 
 /** The slice of a book this step needs. The generate and portrait responses both carry it. */
@@ -24,13 +25,21 @@ export interface CastBook {
 
 export type IllustrationMode = 'cover' | 'full'
 
-/** Same rule as the book page's Cast panel: these are the portraits the image calls use. */
+/** The lead roles: their portraits ride every picture, so the loading copy names them. */
 export const isRequiredCastRole = (role: string): boolean =>
   role === 'primary' || role === 'antagonist'
 
-/** Indexes (into `characters`) of the characters whose portraits feed the illustrations. */
+/** Indexes (into `characters`) of the lead characters (main character and antagonists). */
 export const requiredCastIndexes = (characters: Character[]): number[] =>
   characters.flatMap((c, i) => (isRequiredCastRole(c.role) ? [i] : []))
+
+/**
+ * Indexes of every character drawn on the cast step. Supporting characters get a portrait
+ * too (character consistency audit, Dec 2026): without one they were redrawn from text on
+ * every page and changed look from picture to picture.
+ */
+export const castIndexes = (characters: Character[]): number[] =>
+  characters.map((_, i) => i)
 
 const toCastBook = (raw: unknown): CastBook => {
   const b = raw as { id: string; characters?: Character[]; cover_url?: string | null }
@@ -43,7 +52,7 @@ export interface CastIllustration {
   /** Index of the portrait being drawn right now, or null. */
   drawing: number | null
   portraitErrors: Record<number, string>
-  /** True once every required character has a portrait. */
+  /** True once every character in the cast has a portrait. */
   castReady: boolean
   drawPortrait: (index: number, feedback?: string) => Promise<void>
   illustrating: boolean
@@ -111,14 +120,14 @@ export function useCastIllustration(
     await requestPortrait(index, feedback)
   }, [requestPortrait])
 
-  // Draw the missing required portraits once, one at a time, as soon as the book is here.
+  // Draw the missing portraits once, one at a time, as soon as the book is here.
   // The cost was shown on the illustration-mode card before the user chose it. A failure
   // stops the run so one bad call doesn't repeat for every character; the card shows the
   // error and its own Try again.
   useEffect(() => {
     if (!autoDraw || !book || !token || autoDrawStarted.current) return
     autoDrawStarted.current = true
-    const missing = requiredCastIndexes(book.characters).filter(i => !book.characters[i]?.portrait_url)
+    const missing = castIndexes(book.characters).filter(i => !book.characters[i]?.portrait_url)
     void (async () => {
       for (const i of missing) {
         const ok = await requestPortrait(i)
@@ -127,7 +136,7 @@ export function useCastIllustration(
     })()
   }, [autoDraw, book, token, requestPortrait])
 
-  const castReady = !!book && requiredCastIndexes(book.characters).every(i => !!book.characters[i]?.portrait_url)
+  const castReady = !!book && castIndexes(book.characters).every(i => !!book.characters[i]?.portrait_url)
 
   const illustrate = useCallback(async (): Promise<boolean> => {
     if (!book) return false

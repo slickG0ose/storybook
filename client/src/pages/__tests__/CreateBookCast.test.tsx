@@ -80,7 +80,7 @@ beforeEach(() => sessionStorage.clear())
 afterEach(() => vi.restoreAllMocks())
 
 describe('CreateBook — cast before pictures', () => {
-  it('counts one portrait per required character in both picture modes', () => {
+  it('counts one portrait per cast member in both picture modes', () => {
     expect(modePictureCount('cover', 5, 2)).toBe(3)
     expect(modePictureCount('full', 5, 2)).toBe(8)
   })
@@ -95,21 +95,24 @@ describe('CreateBook — cast before pictures', () => {
     await screen.findByText('Meet your cast')
     expect(calls[0]).toMatchObject({ url: '/api/generate', body: { previewMode: 'quick' } })
 
-    // Primary and antagonist are drawn on arrival, one at a time; the supporting pet is not.
-    await screen.findByRole('img', { name: 'Portrait of Fog' })
+    // Every cast member, the supporting pet included, is drawn on arrival, one at a time.
+    await screen.findByRole('img', { name: 'Portrait of Pip' })
     expect(screen.getByRole('img', { name: 'Portrait of Luna' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Portrait of Fog' })).toBeInTheDocument()
+    expect(screen.getByText('Supporting character')).toBeInTheDocument()
     expect(calls.map(c => c.url).filter(u => u.includes('/portrait'))).toEqual([
       '/api/books/book-1/characters/0/portrait',
       '/api/books/book-1/characters/1/portrait',
+      '/api/books/book-1/characters/2/portrait',
     ])
     expect(calls.some(c => c.url.includes('/cover') || c.url.includes('/illustrate'))).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: /Illustrate my book/ }))
     await screen.findByText('Book page', undefined, { timeout: 3000 })
 
-    // Cover and pages come only after every required portrait exists.
+    // Cover and pages come only after every portrait exists.
     const order = calls.map(c => c.url)
-    expect(order.indexOf('/api/books/book-1/cover')).toBeGreaterThan(order.indexOf('/api/books/book-1/characters/1/portrait'))
+    expect(order.indexOf('/api/books/book-1/cover')).toBeGreaterThan(order.indexOf('/api/books/book-1/characters/2/portrait'))
     expect(order.indexOf('/api/books/book-1/illustrate')).toBeGreaterThan(order.indexOf('/api/books/book-1/cover'))
     expect(sessionStorage.getItem(CREATE_DRAFT_KEY)).toBeNull()
   })
@@ -119,7 +122,7 @@ describe('CreateBook — cast before pictures', () => {
     renderApp()
     fillWizard(/Cover picture/)
     fireEvent.click(screen.getByRole('button', { name: /Write My Story/ }))
-    await screen.findByRole('img', { name: 'Portrait of Fog' })
+    await screen.findByRole('img', { name: 'Portrait of Pip' })
     fireEvent.click(screen.getByRole('button', { name: /Illustrate my book/ }))
     await screen.findByText('Book page', undefined, { timeout: 3000 })
     expect(calls.some(c => c.url === '/api/books/book-1/cover')).toBe(true)

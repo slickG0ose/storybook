@@ -236,6 +236,18 @@ describe('provider-aware cost — costCentsFor', () => {
     expect(OPENAI_IMAGE_COST_CENTS).toBe(25);
   });
 
+  it('prices a pin by its model: Nano Banana 3 at 6c, Flux at 4c, openai at 25c', () => {
+    const nb3 = { provider: 'fal', model: 'google/nano-banana-3/edit' } as const;
+    const flux = { provider: 'fal', model: 'fal-ai/flux-pro/v1.1' } as const;
+    const openai = { provider: 'openai', model: 'gpt-image-1' } as const;
+    for (const kind of ['illustration', 'cover'] as const) {
+      expect(costCentsFor(kind, nb3)).toBe(6);
+      expect(costCentsFor(kind, flux)).toBe(4);
+      expect(costCentsFor(kind, openai)).toBe(25);
+    }
+    expect(costCentsFor('story', nb3)).toBe(COST_CENTS.story);
+  });
+
   it('ignores the provider for text generation', () => {
     // The image pin says nothing about which model writes the story.
     expect(costCentsFor('story', 'openai')).toBe(COST_CENTS.story);
@@ -278,6 +290,14 @@ describe('provider-aware cost — checkQuota / recordUsage', () => {
 
     await recordUsage(userId, 'illustration', 'openai');
     expect(await userSpendTodayCents(userId)).toBe(decision.costCents);
+  });
+
+  it('checks and records a Nano Banana 3 image at the same 6c', async () => {
+    const nb3 = { provider: 'fal', model: 'google/nano-banana-3/edit' } as const;
+    const decision = await checkQuota(userId, 'cover', false, new Date(), nb3);
+    await recordUsage(userId, 'cover', nb3);
+    expect(decision.costCents).toBe(6);
+    expect(await userSpendTodayCents(userId)).toBe(6);
   });
 
   it('denies an openai image at a daily headroom where a fal one still fits', async () => {
