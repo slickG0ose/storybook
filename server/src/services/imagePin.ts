@@ -22,7 +22,21 @@ export interface ImagePin {
 // never silently re-decides.
 export const PROVIDER_CUTOVER_AT = new Date('2026-06-05T00:00:00.000Z');
 
+// Google's Nano Banana 3 on Fal, in its image-input form. Picked by the Dec 2026
+// character consistency model test (specs/nano-banana-3-swap).
+export const NANO_BANANA_3 = 'google/nano-banana-3/edit';
+
+// What a book with NO art is drawn with today.
 export const DEFAULT_MODEL: Record<ImageProvider, string> = {
+  openai: 'gpt-image-1',
+  fal: NANO_BANANA_3,
+};
+
+// What an existing book was drawn with when its row doesn't name a model. Every
+// Fal book from before the Nano Banana 3 swap was drawn on Flux, and new books
+// are always pinned with an explicit model, so this must NOT follow
+// DEFAULT_MODEL: doing so would re-roll old Flux books on a different model.
+export const LEGACY_MODEL: Record<ImageProvider, string> = {
   openai: 'gpt-image-1',
   fal: 'fal-ai/flux-pro/v1.1',
 };
@@ -122,7 +136,7 @@ async function resolvePin(
     return {
       pin: {
         provider: book.image_provider,
-        model: book.image_model || DEFAULT_MODEL[book.image_provider],
+        model: book.image_model || LEGACY_MODEL[book.image_provider],
       },
       source: 'pin',
     };
@@ -132,7 +146,7 @@ async function resolvePin(
   if (!artAt) return { pin: currentImagePin(), source: 'default' };
 
   const provider: ImageProvider = artAt < PROVIDER_CUTOVER_AT ? 'openai' : 'fal';
-  return { pin: { provider, model: DEFAULT_MODEL[provider] }, source: 'evidence' };
+  return { pin: { provider, model: LEGACY_MODEL[provider] }, source: 'evidence' };
 }
 
 /**

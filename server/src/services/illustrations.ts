@@ -1,7 +1,7 @@
 import prisma from '../db/prisma';
 import type { Character } from '../types';
 import { FalImageGenerator } from './providers/fal';
-import type { ImagePin, ImageProvider } from './imagePin';
+import { NANO_BANANA_3, type ImagePin, type ImageProvider } from './imagePin';
 import { isUsableApiKey } from '../lib/apiKeys';
 import { getStorage } from './storage';
 
@@ -73,6 +73,14 @@ export function collectRequiredPortraitRefs(characters?: Character[]): string[] 
 // the single place to change.
 export const MAX_REFERENCE_IMAGES = 3;
 
+// Nano Banana 3 takes the whole cast. Fal documents no limit; the model test sent
+// 5, and the largest cast (6) plus an anchor is 7.
+const NANO_BANANA_3_MAX_REFERENCE_IMAGES = 10;
+
+export function maxReferenceImages(pin?: ImagePin): number {
+  return pin?.model === NANO_BANANA_3 ? NANO_BANANA_3_MAX_REFERENCE_IMAGES : MAX_REFERENCE_IMAGES;
+}
+
 // Resolve a page's existing illustration into a usable STYLE ANCHOR: the web
 // path back, iff it is non-empty AND a real file exists behind it on disk.
 //
@@ -139,17 +147,18 @@ export async function resolveStyleAnchor(
 export function composeReferenceImages(
   styleAnchor: string | null,
   portraitRefs: string[],
+  max: number = MAX_REFERENCE_IMAGES,
 ): string[] {
   const refs = styleAnchor ? [styleAnchor, ...portraitRefs] : [...portraitRefs];
 
-  if (refs.length > MAX_REFERENCE_IMAGES) {
+  if (refs.length > max) {
     console.warn(
       `Reference images (${refs.length}) exceed MAX_REFERENCE_IMAGES ` +
-      `(${MAX_REFERENCE_IMAGES}); keeping the style anchor and the first ` +
-      `${MAX_REFERENCE_IMAGES - (styleAnchor ? 1 : 0)} portrait(s), dropping ` +
-      `${refs.length - MAX_REFERENCE_IMAGES}.`,
+      `(${max}); keeping the style anchor and the first ` +
+      `${max - (styleAnchor ? 1 : 0)} portrait(s), dropping ` +
+      `${refs.length - max}.`,
     );
-    return refs.slice(0, MAX_REFERENCE_IMAGES);
+    return refs.slice(0, max);
   }
 
   return refs;
@@ -203,8 +212,9 @@ export function selectCastPortraitRefs(
 export function composeCastReferences(
   styleAnchor: string | null,
   portraits: CastPortraitRef[],
+  max: number = MAX_REFERENCE_IMAGES,
 ): { referenceImages: string[]; portraitNames: string[] } {
-  const referenceImages = composeReferenceImages(styleAnchor, portraits.map(p => p.url));
+  const referenceImages = composeReferenceImages(styleAnchor, portraits.map(p => p.url), max);
   const kept = referenceImages.length - (styleAnchor ? 1 : 0);
   return { referenceImages, portraitNames: portraits.slice(0, kept).map(p => p.name) };
 }

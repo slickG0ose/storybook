@@ -45,6 +45,7 @@ import {
   listIllustrationVersions,
   selectCastPortraitRefs,
   composeCastReferences,
+  maxReferenceImages,
   isImageGenConfigured,
   resolveStyleAnchor,
 } from '../services/illustrations';
@@ -884,7 +885,7 @@ router.post(
         // image at the default rate (it runs before the book is loaded), so
         // this is the real gate — and recordUsage below must be given the same
         // provider or the check and the charge disagree.
-        const decision = await checkQuota(requester.id, 'illustration', isAdmin, new Date(), pin.provider);
+        const decision = await checkQuota(requester.id, 'illustration', isAdmin, new Date(), pin);
         if (!decision.allowed) {
           quotaHitAfterPage = page.page_number - 1;
           break;
@@ -913,6 +914,7 @@ router.post(
         const { referenceImages: refs, portraitNames } = composeCastReferences(
           styleAnchor,
           selectCastPortraitRefs(hydratedBook.characters, `${page.text} ${page.illustration_description}`),
+          maxReferenceImages(pin),
         );
 
         const url = await generateIllustration(
@@ -934,7 +936,7 @@ router.post(
         );
 
         if (url) {
-          await recordUsage(requester.id, 'illustration', pin.provider);
+          await recordUsage(requester.id, 'illustration', pin);
           // First successful image for a book that had none: NOW the pin is a
           // fact, so record it. Idempotent (updateMany WHERE image_provider IS
           // NULL), so a book that was already pinned — by evidence above, or by
@@ -1010,7 +1012,7 @@ router.post(
 
     // The real gate, at the pinned provider's price (spendGate only reserved the
     // default rate before the book was loaded). A denial costs nothing.
-    const decision = await checkQuota(user.id, 'cover', user.role === 'admin', undefined, pin.provider);
+    const decision = await checkQuota(user.id, 'cover', user.role === 'admin', undefined, pin);
     if (!decision.allowed) {
       sendQuotaDenied(res, decision);
       return;
@@ -1023,6 +1025,7 @@ router.post(
     const { referenceImages: coverRefs, portraitNames } = composeCastReferences(
       null,
       selectCastPortraitRefs(hydrated.characters, `${book.title} ${book.description}`),
+      maxReferenceImages(pin),
     );
 
     try {
@@ -1037,7 +1040,7 @@ router.post(
       );
 
       if (coverUrl) {
-        await recordUsage(user.id, 'cover', pin.provider);
+        await recordUsage(user.id, 'cover', pin);
         await ensureBookPinned(book.id, pin);
         await prisma.book.update({ where: { id: book.id }, data: { cover_url: coverUrl } });
       }
@@ -1119,7 +1122,7 @@ router.post(
     // This mirrors the per-iteration check /illustrate already does. It lands
     // after the pin and before any provider call, so a denial costs nothing.
     const isAdmin = (res.locals.user as { role?: string }).role === 'admin';
-    const decision = await checkQuota(user.id, 'cover', isAdmin, undefined, pin.provider);
+    const decision = await checkQuota(user.id, 'cover', isAdmin, undefined, pin);
     if (!decision.allowed) {
       // Same envelope, status and Retry-After the spendGate on this very route
       // produces, so the client has one shape to handle. A portrait is a single
@@ -1151,7 +1154,7 @@ router.post(
         // checkQuota above authorised it at. spendGate reserved the headroom but
         // only recordUsage writes the UsageLog row the global monthly ceiling
         // sums, so a provider miss must not consume quota.
-        await recordUsage(user.id, 'cover', pin.provider);
+        await recordUsage(user.id, 'cover', pin);
 
         // A portrait is real art on this book's account. If the book had none
         // until now, the pin is a fact rather than an intention, so record it.

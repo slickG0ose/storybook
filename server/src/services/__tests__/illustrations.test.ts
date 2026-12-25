@@ -20,6 +20,7 @@ import {
   buildPortraitPrompt,
   selectCastPortraitRefs,
   composeCastReferences,
+  maxReferenceImages,
 } from '../illustrations';
 import { FalImageGenerator } from '../providers/fal';
 
@@ -699,6 +700,35 @@ describe('FalImageGenerator Kontext reference path', () => {
       expect(u).toMatch(/^data:image\/png;base64,/);
     }
     expect(body.image_url).toBeUndefined();
+  });
+
+  describe('on a book pinned to Nano Banana 3', () => {
+    it.each([1, 5])('sends %i reference(s) to its edit endpoint', async n => {
+      await new FalImageGenerator('google/nano-banana-3/edit').generate('heroes', {
+        referenceImages: Array.from({ length: n }, () => PORTRAIT_0),
+      });
+
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe('https://fal.run/google/nano-banana-3/edit');
+      const { image_urls, ...rest } = JSON.parse(init.body);
+      expect(image_urls).toHaveLength(n);
+      for (const u of image_urls) expect(u).toMatch(/^data:image\/png;base64,/);
+      expect(rest).toEqual({ prompt: 'heroes', aspect_ratio: '1:1', resolution: '1K', output_format: 'png' });
+    });
+
+    it('draws a picture with no references on Flux Pro 1.1', async () => {
+      await new FalImageGenerator('google/nano-banana-3/edit').generate('a first portrait');
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe('https://fal.run/fal-ai/flux-pro/v1.1');
+      expect(JSON.parse(init.body)).toEqual({
+        prompt: 'a first portrait', image_size: 'square_hd', num_images: 1, output_format: 'png',
+      });
+    });
+  });
+
+  it('keeps a Flux-pinned book on Kontext', async () => {
+    await new FalImageGenerator('fal-ai/flux-pro/v1.1').generate('a hero', { referenceImages: [PORTRAIT_0] });
+    expect(fetchMock.mock.calls[0][0]).toBe('https://fal.run/fal-ai/flux-pro/kontext');
   });
 
   it('throws a clear error when a reference file is missing on disk', async () => {
@@ -1544,6 +1574,17 @@ describe('selectCastPortraitRefs', () => {
 
   it('skips characters with no portrait', () => {
     expect(selectCastPortraitRefs(cast, 'Mouse waves').map(r => r.name)).toEqual(['Bear', 'Storm']);
+  });
+
+  it('sends the whole cast on Nano Banana 3 and caps Flux books at 3', () => {
+    const cast = Array.from({ length: 6 }, (_, i) => ({ name: `C${i}`, url: `/illustrations/b/portrait-${1000 + i}.png` }));
+    const send = (model: string) =>
+      composeCastReferences('/illustrations/b/cover.png', cast, maxReferenceImages({ provider: 'fal', model }));
+    const nb3 = send('google/nano-banana-3/edit');
+    expect(nb3.referenceImages).toHaveLength(7);
+    expect(nb3.portraitNames).toEqual(cast.map(c => c.name));
+    expect(send('fal-ai/flux-pro/v1.1').referenceImages).toHaveLength(3);
+    expect(maxReferenceImages()).toBe(3);
   });
 
   it('composeCastReferences keeps the names in step with the capped references', () => {

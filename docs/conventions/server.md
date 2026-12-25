@@ -194,7 +194,7 @@ existing book re-rolls, and that is the point.
 
 - **The single choke point is `server/src/services/imagePin.ts`.** Routes call
   `resolveAndPinImagePin(book)` and thread the result: `{ pin }` into the generate functions,
-  `pin.provider` into **both** `checkQuota` and `recordUsage`. Passing it to one and not the
+  and `pin` itself into **both** `checkQuota` and `recordUsage`. Passing it to one and not the
   other lets the price difference escape the ceilings.
 - **The pin is written lazily**, on the first successful image write (`generate.ts`), never at
   row-create time — it records art that exists, not an intention.
@@ -205,10 +205,15 @@ existing book re-rolls, and that is the point.
   failure modes distinct: **501** = no image provider is configured at all; **409** = this book
   needs a provider this server has no key for, while another one is configured. Falling back to
   the default re-creates the original bug, on exactly the books most vulnerable to it.
-- **Cost is provider-aware.** `costCentsFor(kind, provider)` charges an openai-pinned image
-  25¢ (`OPENAI_IMAGE_COST_CENTS`) against Fal's 4¢, because `gpt-image-1` genuinely costs
-  4–11× more. `spendGate(kind)` still reserves at the default rate — it runs before the book is
-  loaded — so the handler's per-call `checkQuota(..., pin.provider)` is the real gate.
+- **New books are drawn with Nano Banana 3** (`google/nano-banana-3/edit` on Fal), which takes up
+  to 10 reference images. Calls with no references (a character's first portrait) use Flux Pro
+  1.1. Books pinned to Flux keep using Kontext, capped at 3 references. `DEFAULT_MODEL` is for
+  books with no art; `LEGACY_MODEL` is what an old book without a recorded model was drawn with.
+  To roll new books back, set `FAL_IMAGE_MODEL=fal-ai/flux-pro/v1.1`.
+- **Cost follows the pin.** `costCentsFor(kind, pin)` charges an openai-pinned image
+  25¢ (`OPENAI_IMAGE_COST_CENTS`), a Nano Banana 3 book 6¢ (`NANO_BANANA_3_COST_CENTS`) and a
+  Flux book 4¢. `spendGate(kind)` still reserves at the default rate — it runs before the book is
+  loaded — so the handler's per-call `checkQuota(..., pin)` is the real gate.
 
 ## Cross-cutting server setup (`server/src/index.ts`)
 

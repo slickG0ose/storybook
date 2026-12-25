@@ -6,7 +6,7 @@ import type { Express } from 'express';
 import { createTestApp, resetDatabase, allowEmail } from '../../__tests__/setup';
 import prisma from '../../db/prisma';
 import { PUBLISHED_IMMUTABLE_ERROR } from '../../lib/availability';
-import { COST_CENTS, costCentsFor } from '../../services/spend';
+import { COST_CENTS, NANO_BANANA_3_COST_CENTS, costCentsFor } from '../../services/spend';
 import { getStorage } from '../../services/storage';
 import { AGE_RANGES, mediaPath } from '@storybook/shared';
 
@@ -2046,7 +2046,7 @@ describe('Books API routes', () => {
       expect(row!.cover_url).toBe(coverUrl);
       const rows = await prisma.usageLog.findMany();
       expect(rows).toHaveLength(1);
-      expect(rows[0]).toMatchObject({ kind: 'cover', cost_cents: costCentsFor('cover', 'fal') });
+      expect(rows[0]).toMatchObject({ kind: 'cover', cost_cents: NANO_BANANA_3_COST_CENTS });
     });
 
     it('charges nothing and leaves the book alone when the provider returns no image', async () => {

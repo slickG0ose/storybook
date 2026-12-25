@@ -1,5 +1,5 @@
 import prisma from '../db/prisma';
-import type { ImageProvider } from './imagePin';
+import { NANO_BANANA_3, type ImagePin, type ImageProvider } from './imagePin';
 
 /**
  * Spend gates (F4b / #6).
@@ -29,7 +29,8 @@ export type UsageKind = 'story' | 'illustration' | 'cover' | 'style_reference' |
  * Deliberately coarse. These are budget-guard estimates, not billing: the
  * point is to stop runaway spend, and a gate that is roughly right and always
  * enforced beats an exact one that drifts against provider pricing. Image
- * costs assume Fal Flux at ~$0.04/image (ADR-006/007). Revisit if the provider
+ * costs assume Fal Flux at ~$0.04/image (ADR-006/007); pinned models that cost
+ * more are priced in `costCentsFor`. Revisit if the provider
  * or model changes.
  */
 export const COST_CENTS: Record<UsageKind, number> = {
@@ -96,8 +97,19 @@ function narrationCostCents(chars: number | undefined): number {
 export const OPENAI_IMAGE_COST_CENTS = 25;
 
 /**
- * Price one call. `provider` only matters for image kinds — text generation
- * runs on Claude regardless of which image provider a book is pinned to.
+ * Cost of one image on a book pinned to Nano Banana 3, in whole cents.
+ *
+ * Fal bills it by token: its sample call (1,120 output image tokens) is ~4.1c,
+ * and each reference image adds input tokens on top. Rounded UP to 6 (checked
+ * 2026-12-25). A first portrait on such a book is really drawn on Flux at 4c;
+ * charging 6 there over-counts, which is the safe direction for a guard.
+ */
+export const NANO_BANANA_3_COST_CENTS = 6;
+
+/**
+ * Price one call. `image` is the book's pin (or just its provider, which prices
+ * at that provider's base rate). It only matters for image kinds: text generation
+ * runs on Claude regardless of which image model a book is pinned to.
  *
  * Every caller that meters a call MUST price it through here, so `checkQuota`
  * and `recordUsage` can never disagree about what a call cost: a check at 25c
@@ -107,12 +119,14 @@ export const OPENAI_IMAGE_COST_CENTS = 25;
  * `narrationCostCents`). Omitted, narration prices at its 1c floor — which is
  * exactly the reservation `spendGate('narration')` makes.
  */
-export function costCentsFor(kind: UsageKind, provider?: ImageProvider, chars?: number): number {
+export function costCentsFor(kind: UsageKind, image?: ImageProvider | ImagePin, chars?: number): number {
   if (kind === 'narration') {
     return narrationCostCents(chars);
   }
-  if (provider === 'openai' && (kind === 'illustration' || kind === 'cover')) {
-    return OPENAI_IMAGE_COST_CENTS;
+  if (kind === 'illustration' || kind === 'cover') {
+    const provider = typeof image === 'string' ? image : image?.provider;
+    if (provider === 'openai') return OPENAI_IMAGE_COST_CENTS;
+    if (typeof image === 'object' && image.model === NANO_BANANA_3) return NANO_BANANA_3_COST_CENTS;
   }
   return COST_CENTS[kind];
 }
@@ -192,11 +206,11 @@ export interface QuotaDecision {
  * gets stopped by the global one — the bypass must never be able to reorder
  * itself past the ceiling that protects the bill.
  *
- * `provider` is optional and additive: omitting it prices at the default table,
+ * `image` is optional and additive: omitting it prices at the default table,
  * which is what `spendGate` does (it runs before the book — and therefore the
  * pin — is known, so it can only reserve at the default rate). The handler's
- * per-iteration `checkQuota` with the resolved provider is the real gate, and
- * it runs before any provider call. Pass the same provider to `recordUsage`.
+ * per-iteration `checkQuota` with the resolved pin is the real gate, and
+ * it runs before any provider call. Pass the same pin to `recordUsage`.
  *
  * `chars` is the same idea for narration: the gate reserves the 1c floor, and
  * the handler re-checks with the page's real character count. Pass the same
@@ -207,10 +221,10 @@ export async function checkQuota(
   kind: UsageKind,
   isAdmin: boolean,
   now: Date = new Date(),
-  provider?: ImageProvider,
+  image?: ImageProvider | ImagePin,
   chars?: number,
 ): Promise<QuotaDecision> {
-  const costCents = costCentsFor(kind, provider, chars);
+  const costCents = costCentsFor(kind, image, chars);
   const dailyLimitCents = dailyPerUserLimitCents();
   const monthlyLimitCents = monthlyGlobalLimitCents();
 
@@ -242,17 +256,17 @@ export async function checkQuota(
 /**
  * Record a completed paid call. Call only after the provider call succeeds.
  *
- * Pass the SAME `provider` that was passed to the `checkQuota` which authorised
+ * Pass the SAME `image` that was passed to the `checkQuota` which authorised
  * the call. Checking at one price and recording at another lets the difference
  * escape both ceilings, one call at a time. The same goes for `chars`.
  */
 export async function recordUsage(
   userId: string,
   kind: UsageKind,
-  provider?: ImageProvider,
+  image?: ImageProvider | ImagePin,
   chars?: number,
 ): Promise<void> {
   await prisma.usageLog.create({
-    data: { user_id: userId, kind, cost_cents: costCentsFor(kind, provider, chars) },
+    data: { user_id: userId, kind, cost_cents: costCentsFor(kind, image, chars) },
   });
 }
