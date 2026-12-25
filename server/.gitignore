@@ -14,3 +14,6 @@ public/illustrations/*
 !public/illustrations/dinosaur-bakery/
 !public/illustrations/cloud-painter/
 !public/illustrations/brave-little-seed/
+
+# Character-consistency model test output (scripts/image-bakeoff.ts).
+bakeoff-output/

@@ -18,6 +18,8 @@ import {
   buildIllustrationPrompt,
   buildCoverPrompt,
   buildPortraitPrompt,
+  selectCastPortraitRefs,
+  composeCastReferences,
 } from '../illustrations';
 import { FalImageGenerator } from '../providers/fal';
 
@@ -826,6 +828,34 @@ describe('generateCharacterPortrait service', () => {
     expect(rows[1].feedback).toBe('make the fur brighter');
   });
 
+  it('a redraw WITH feedback and the current portrait edits it on Kontext instead of redrawing from text', async () => {
+    const v1 = await generateCharacterPortrait(BOOK_ID, 0, 'Luna', 'a curious purple cat', undefined, null);
+    await generateCharacterPortrait(
+      BOOK_ID, 0, 'Luna', 'a curious purple cat', 'give her a red scarf', null, { styleAnchor: v1 },
+    );
+
+    // Call 0 = v1 run, 1 = v1 download, 2 = the edit run.
+    const [runUrl, init] = fetchMock.mock.calls[2];
+    expect(runUrl).toBe('https://fal.run/fal-ai/flux-pro/kontext');
+    const body = JSON.parse((init as { body: string }).body);
+    expect(body.image_url).toMatch(/^data:image\/png;base64,/);
+    expect(body.prompt).toBe(
+      "Edit this children's book character portrait of Luna, a curious purple cat. Change: give her a red scarf." +
+        ' Keep everything else exactly the same: the same character, face, proportions, colours,' +
+        ' outfit, pose, art style and plain background.',
+    );
+  });
+
+  it('ignores the current portrait on a bare redraw with no feedback (a new take is wanted)', async () => {
+    const v1 = await generateCharacterPortrait(BOOK_ID, 0, 'Luna', 'a curious purple cat', undefined, null);
+    await generateCharacterPortrait(BOOK_ID, 0, 'Luna', 'a curious purple cat', undefined, null, { styleAnchor: v1 });
+
+    const [runUrl, init] = fetchMock.mock.calls[2];
+    expect(runUrl).toBe('https://fal.run/fal-ai/flux-pro/v1.1');
+    const body = JSON.parse((init as { body: string }).body);
+    expect(body.image_url).toBeUndefined();
+  });
+
   it('listCharacterPortraitVersions returns the slot history ascending and is isolated from real pages + other slots', async () => {
     // A real page illustration row (page 1) for the same book — must NOT leak
     // into the portrait history.
@@ -1350,20 +1380,21 @@ describe('prompt assembly characterisation (exact strings)', () => {
 
   describe('generateCharacterPortrait', () => {
     const PORTRAIT_TAIL =
-      'Single character, centered, clear view of the face and full character design, neutral ' +
-      'background — a canonical character reference sheet.';
+      'One character only, full body from head to toe, standing and facing the viewer in a relaxed ' +
+      'neutral pose with the whole outfit visible, flat even lighting, plain white background, no ' +
+      'scenery, props or other characters.';
 
     it('name only, default style', async () => {
       await generateCharacterPortrait(BOOK_ID, 0, 'Luna');
       expect(sentPrompt()).toBe(
-        `Children's book character portrait of Luna. ${PORTRAIT_TAIL} ${DEFAULT_STYLE_TEXT}.`,
+        `Children's book character reference of Luna. ${PORTRAIT_TAIL} ${DEFAULT_STYLE_TEXT}.`,
       );
     });
 
     it('descriptor, style and feedback', async () => {
       await generateCharacterPortrait(BOOK_ID, 0, 'Luna', ' a girl with a yellow ribbon ', 'older', STYLE);
       expect(sentPrompt()).toBe(
-        `Children's book character portrait of Luna, a girl with a yellow ribbon. ${PORTRAIT_TAIL} ${STYLE}.` +
+        `Children's book character reference of Luna, a girl with a yellow ribbon. ${PORTRAIT_TAIL} ${STYLE}.` +
           ' Revision instructions: older',
       );
     });
@@ -1431,13 +1462,94 @@ describe('exported prompt builders', () => {
 
   it('buildPortraitPrompt', () => {
     const tail =
-      'Single character, centered, clear view of the face and full character design, neutral ' +
-      'background — a canonical character reference sheet.';
+      'One character only, full body from head to toe, standing and facing the viewer in a relaxed ' +
+      'neutral pose with the whole outfit visible, flat even lighting, plain white background, no ' +
+      'scenery, props or other characters.';
     expect(buildPortraitPrompt({ name: 'Luna' })).toBe(
-      `Children's book character portrait of Luna. ${tail} ${DEFAULT_STYLE}.`,
+      `Children's book character reference of Luna. ${tail} ${DEFAULT_STYLE}.`,
     );
     expect(buildPortraitPrompt({ name: 'Luna', descriptor: ' a girl ', feedback: 'older', styleDescriptor: STYLE })).toBe(
-      `Children's book character portrait of Luna, a girl. ${tail} ${STYLE}. Revision instructions: older`,
+      `Children's book character reference of Luna, a girl. ${tail} ${STYLE}. Revision instructions: older`,
     );
+  });
+  it('buildPortraitPrompt writes an edit instruction when editing the current portrait', () => {
+    expect(buildPortraitPrompt({ name: 'Luna', descriptor: 'a girl', feedback: 'shorter hair', editing: true })).toBe(
+      "Edit this children's book character portrait of Luna, a girl. Change: shorter hair." +
+        ' Keep everything else exactly the same: the same character, face, proportions, colours,' +
+        ' outfit, pose, art style and plain background.',
+    );
+    // editing without feedback is a fresh drawing, not an edit.
+    expect(buildPortraitPrompt({ name: 'Luna', editing: true })).toContain('character reference of Luna');
+  });
+
+  it('buildIllustrationPrompt names each portrait by its reference position', () => {
+    const noAnchor = buildIllustrationPrompt({
+      description: 'a picnic',
+      referenceImages: ['/illustrations/b/portrait-1000.png', '/illustrations/b/portrait-1002.png'],
+      portraitNames: ['Bear', 'Rabbit'],
+    });
+    expect(noAnchor).toContain(
+      ' Character portraits: reference image 1 is Bear; reference image 2 is Rabbit. Keep each character',
+    );
+
+    const pageAnchor = buildIllustrationPrompt({
+      description: 'a picnic',
+      referenceImages: ['/illustrations/b/page-1.png', '/illustrations/b/portrait-1000.png'],
+      styleAnchor: '/illustrations/b/page-1.png',
+      portraitNames: ['Bear'],
+    });
+    expect(pageAnchor).toContain('reference image 2 is Bear');
+    expect(pageAnchor).not.toContain('The remaining reference images are canonical character portraits.');
+    expect(pageAnchor).toContain('Produce a fresh interpretation');
+  });
+
+  it('buildIllustrationPrompt anchored on the cover borrows its style, not its layout', () => {
+    const prompt = buildIllustrationPrompt({
+      description: 'a picnic',
+      referenceImages: ['/illustrations/b/cover.png', '/illustrations/b/portrait-1000.png'],
+      styleAnchor: '/illustrations/b/cover.png',
+      anchorKind: 'cover',
+      portraitNames: ['Bear'],
+    });
+    expect(prompt).toContain("Reference image 1 is this book's cover");
+    expect(prompt).toContain("Do not copy the cover's layout.");
+    expect(prompt).toContain('reference image 2 is Bear');
+    expect(prompt).not.toContain('fresh interpretation');
+    expect(prompt).not.toContain('Change only what');
+  });
+
+  it('buildCoverPrompt names the portraits when given names', () => {
+    expect(buildCoverPrompt({ title: 'T', description: 'd', portraitNames: ['Bear'] }))
+      .toContain(' Character portraits: reference image 1 is Bear.');
+  });
+});
+
+describe('selectCastPortraitRefs', () => {
+  const cast = [
+    { role: 'supporting' as const, name: 'Fox', portrait_url: '/illustrations/b/portrait-1000.png' },
+    { role: 'primary' as const, name: 'Bear', portrait_url: '/illustrations/b/portrait-1001.png' },
+    { role: 'supporting' as const, name: 'Rabbit', portrait_url: '/illustrations/b/portrait-1002.png' },
+    { role: 'antagonist' as const, name: 'Storm', portrait_url: '/illustrations/b/portrait-1003.png' },
+    { role: 'supporting' as const, name: 'Mouse' },
+  ];
+
+  it('always sends the main character and antagonist, in role order', () => {
+    expect(selectCastPortraitRefs(cast, 'Bear sails away').map(r => r.name)).toEqual(['Bear', 'Storm']);
+  });
+
+  it('adds a supporting character only when the scene names them, as a whole word', () => {
+    expect(selectCastPortraitRefs(cast, 'bear and RABBIT row past a foxglove').map(r => r.name))
+      .toEqual(['Bear', 'Storm', 'Rabbit']);
+  });
+
+  it('skips characters with no portrait', () => {
+    expect(selectCastPortraitRefs(cast, 'Mouse waves').map(r => r.name)).toEqual(['Bear', 'Storm']);
+  });
+
+  it('composeCastReferences keeps the names in step with the capped references', () => {
+    const refs = selectCastPortraitRefs(cast, 'Fox and Rabbit');
+    const { referenceImages, portraitNames } = composeCastReferences('/illustrations/b/cover.png', refs);
+    expect(referenceImages).toHaveLength(3);
+    expect(portraitNames).toEqual(['Bear', 'Storm']);
   });
 });

@@ -43,10 +43,10 @@ import {
   generateCharacterPortrait,
   listCharacterPortraitVersions,
   listIllustrationVersions,
-  collectRequiredPortraitRefs,
+  selectCastPortraitRefs,
+  composeCastReferences,
   isImageGenConfigured,
   resolveStyleAnchor,
-  composeReferenceImages,
 } from '../services/illustrations';
 import { resolveAndPinImagePin, ensureBookPinned, pinnedProviderUnavailableError } from '../services/imagePin';
 import { parseAiJson } from '../services/parseAiJson';
@@ -855,16 +855,18 @@ router.post(
 
     const hydratedBook = hydrateBook(book);
 
-    // IV2 Phase 2: collect the required cast's portrait references (primary +
-    // antagonist with a portrait_url) and pass them to every page so characters
-    // stay consistent. Phase 2 has no per-page character mapping — the same refs
-    // ride every page. Resolved once, out of the loop, because they are a
-    // property of the book's cast; the style anchor is per page and is resolved
-    // inside the loop below. When no required character has a portrait yet and
+    // Portrait references are chosen per page inside the loop: the main
+    // character and antagonist ride every page, a supporting character only the
+    // pages that name them (selectCastPortraitRefs). When nothing is selected and
     // there is no anchor, the composed list is empty and the call passes
     // `undefined`, keeping generateIllustration on the byte-identical
     // prompt-only path (no 403, no regression vs. IV1/today).
-    const portraitRefs = collectRequiredPortraitRefs(hydratedBook.characters);
+    //
+    // A page drawn for the first time is anchored on the book's COVER, when it
+    // has one, so its style and character designs follow the cover instead of
+    // drifting page to page (character consistency audit, Dec 2026). Resolved
+    // once: the cover is the same for every page in this loop.
+    const coverAnchor = await resolveStyleAnchor(book.cover_url);
 
     // spendGate reserved only the first image. This is a loop over N paid
     // calls, so quota is re-checked per iteration and charged per success.
@@ -894,16 +896,24 @@ router.post(
         // other page's.
         //
         // TARGETED RE-ROLLS ONLY. A bulk illustrate (no pageNumber) selects
-        // pages with no illustration_url by definition, so there is nothing to
-        // anchor on; gating on pageNumber says that explicitly instead of
-        // relying on the filter above to keep being written that way.
+        // pages with no illustration_url by definition, so there is no page art
+        // to anchor on; gating on pageNumber says that explicitly instead of
+        // relying on the filter above to keep being written that way. Those
+        // pages anchor on the cover instead (below).
         //
         // resolveStyleAnchor returns null when the URL has no bytes behind it,
         // so a book restored without its images degrades to the prompt-only
         // path rather than 500ing — do not "improve" this by reading
         // page.illustration_url directly.
-        const styleAnchor = pageNumber ? await resolveStyleAnchor(page.illustration_url) : null;
-        const refs = composeReferenceImages(styleAnchor, portraitRefs);
+        const pageAnchor = pageNumber ? await resolveStyleAnchor(page.illustration_url) : null;
+        // No art on this page yet (a bulk illustrate, or a targeted first
+        // drawing): fall back to the cover as the anchor.
+        const styleAnchor = pageAnchor ?? coverAnchor;
+        const anchorKind = pageAnchor ? 'page' : 'cover';
+        const { referenceImages: refs, portraitNames } = composeCastReferences(
+          styleAnchor,
+          selectCastPortraitRefs(hydratedBook.characters, `${page.text} ${page.illustration_description}`),
+        );
 
         const url = await generateIllustration(
           book.id,
@@ -915,7 +925,12 @@ router.post(
           // `[]` -> undefined keeps the no-reference call byte-identical to
           // today's prompt-only path (the route tests pin `undefined` here).
           refs.length > 0 ? refs : undefined,
-          { pin, styleAnchor },
+          {
+            pin,
+            styleAnchor,
+            ...(styleAnchor && anchorKind === 'cover' ? { anchorKind } : {}),
+            ...(portraitNames.length > 0 ? { portraitNames } : {}),
+          },
         );
 
         if (url) {
@@ -1002,7 +1017,13 @@ router.post(
     }
 
     const hydrated = hydrateBook(book);
-    const portraitRefs = collectRequiredPortraitRefs(hydrated.characters);
+    // Main character and antagonist always; a supporting character when the
+    // title or blurb names them. Named in the prompt so the model knows which
+    // reference is which character.
+    const { referenceImages: coverRefs, portraitNames } = composeCastReferences(
+      null,
+      selectCastPortraitRefs(hydrated.characters, `${book.title} ${book.description}`),
+    );
 
     try {
       const coverUrl = await generateCover(
@@ -1011,8 +1032,8 @@ router.post(
         book.description,
         book.style_descriptor,
         hydrated.characters,
-        portraitRefs.length > 0 ? portraitRefs : undefined,
-        { pin },
+        coverRefs.length > 0 ? coverRefs : undefined,
+        portraitNames.length > 0 ? { pin, portraitNames } : { pin },
       );
 
       if (coverUrl) {
@@ -1116,7 +1137,13 @@ router.post(
         character.descriptor,
         feedback,
         book.style_descriptor,
-        { pin },
+        // A redraw WITH feedback edits the current portrait instead of drawing
+        // a new character from text (character consistency audit, Dec 2026).
+        // resolveStyleAnchor drops a portrait with no bytes behind it, which
+        // falls back to today's prompt-only redraw rather than failing.
+        feedback && character.portrait_url
+          ? { pin, styleAnchor: await resolveStyleAnchor(character.portrait_url) }
+          : { pin },
       );
 
       if (url) {

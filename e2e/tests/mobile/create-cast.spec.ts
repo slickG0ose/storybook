@@ -34,6 +34,7 @@ test.describe('Create a Book: cast before pictures', () => {
     const characters: { role: string; name: string; portrait_url?: string }[] = [
       { role: 'primary', name: 'Luna' },
       { role: 'antagonist', name: 'Fog' },
+      { role: 'supporting', name: 'Pip' },
     ];
     const book = () => ({ id: BOOK_ID, characters, cover_url: null, pages: [] });
     const paintCalls: string[] = [];
@@ -64,8 +65,10 @@ test.describe('Create a Book: cast before pictures', () => {
       await page.getByRole('button', { name: /Adventure/ }).click();
       await page.getByRole('button', { name: 'Next' }).click();
       await page.getByRole('button', { name: /Add antagonist/ }).click();
+      await page.getByRole('button', { name: /Add supporting character/ }).click();
       await page.getByPlaceholder(/^Name/).nth(0).fill('Luna');
       await page.getByPlaceholder(/^Name/).nth(1).fill('Fog');
+      await page.getByPlaceholder(/^Name/).nth(2).fill('Pip');
       await page.getByRole('button', { name: 'Ages 4-7' }).click();
       await page.getByRole('button', { name: 'Next' }).click();
 
@@ -81,6 +84,8 @@ test.describe('Create a Book: cast before pictures', () => {
       await expect(page.getByRole('heading', { name: 'Meet your cast' })).toBeVisible();
       await expect(page.getByRole('img', { name: 'Portrait of Luna' })).toBeVisible();
       await expect(page.getByRole('img', { name: 'Portrait of Fog' })).toBeVisible();
+      // Supporting characters get a portrait too, so they look the same on every page.
+      await expect(page.getByRole('img', { name: 'Portrait of Pip' })).toBeVisible();
       await expect(page.getByRole('button', { name: /Illustrate my book/ })).toBeEnabled();
       expect(paintCalls).toEqual([]);
 

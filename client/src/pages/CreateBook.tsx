@@ -62,7 +62,7 @@ export { PER_IMAGE_COST_USD }
 export type PreviewMode = 'quick' | 'cover' | 'full'
 
 // How many pictures a mode paints up front. Both picture modes start by drawing one
-// portrait per required character (primary + antagonists), so `castPortraits` counts.
+// portrait per character in the cast, so `castPortraits` counts.
 // The tiles show this count instead of a price; the dollar figure only appears in the
 // cost line below them (and only when commerce is on — see pictureCostNote).
 export const modePictureCount = (mode: PreviewMode, pageCount: number, castPortraits = 0): number => {
@@ -226,8 +226,8 @@ export default function CreateBook() {
   const antagonists = cast.filter(c => c.role === 'antagonist')
   const supporting = cast.filter(c => c.role === 'supporting')
   const canAddMore = cast.length < MAX_CAST
-  // One portrait per required character (primary + antagonists), drawn on step 4.
-  const castPortraitCount = 1 + antagonists.length
+  // One portrait per character in the cast, drawn on step 4.
+  const castPortraitCount = cast.length
   const commerce = commerceEnabled()
 
   const updateCharacter = (id: number, patch: Partial<DraftCharacter>): void => {

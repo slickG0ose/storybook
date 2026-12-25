@@ -155,6 +155,68 @@ export function composeReferenceImages(
   return refs;
 }
 
+// A character portrait to send as a reference, with the name the prompt uses to
+// say which reference image is which character.
+export interface CastPortraitRef {
+  name: string;
+  url: string;
+}
+
+const ROLE_ORDER: Record<Character['role'], number> = { primary: 0, antagonist: 1, supporting: 2 };
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Whole-word, case-insensitive mention of a character's name in the scene text.
+function mentions(sceneText: string, name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed) return false;
+  return new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(trimmed)}($|[^\\p{L}\\p{N}])`, 'iu').test(sceneText);
+}
+
+// Pick the portraits for one picture (character consistency audit, Dec 2026).
+//
+// The main character and the antagonist ride every picture, as before. A
+// supporting character rides only the pictures whose text or scene description
+// names them: sending a sibling's or a pet's portrait to every page makes the
+// edit model paint them into scenes they are not in (the reason the seed cast
+// leaves the Storm King out). Order is primary, antagonist, supporting, so
+// MAX_REFERENCE_IMAGES truncation drops supporting characters first.
+//
+// Seed-art planning keeps collectRequiredPortraitRefs; this is the app's path.
+export function selectCastPortraitRefs(
+  characters: Character[] | undefined,
+  sceneText?: string,
+): CastPortraitRef[] {
+  if (!characters || characters.length === 0) return [];
+  return characters
+    .filter(c => !!c.portrait_url)
+    .filter(c => REQUIRED_PORTRAIT_ROLES.has(c.role) || (!!sceneText && mentions(sceneText, c.name)))
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => ROLE_ORDER[a.c.role] - ROLE_ORDER[b.c.role] || a.i - b.i)
+    .map(({ c }) => ({ name: c.name, url: c.portrait_url as string }));
+}
+
+// composeReferenceImages for named portraits: the same precedence and cap, plus
+// the names of the portraits that survived the cap, in reference order.
+export function composeCastReferences(
+  styleAnchor: string | null,
+  portraits: CastPortraitRef[],
+): { referenceImages: string[]; portraitNames: string[] } {
+  const referenceImages = composeReferenceImages(styleAnchor, portraits.map(p => p.url));
+  const kept = referenceImages.length - (styleAnchor ? 1 : 0);
+  return { referenceImages, portraitNames: portraits.slice(0, kept).map(p => p.name) };
+}
+
+// Tells the model which reference image is which character. `firstIndex` is the
+// 1-based position of the first portrait (2 when a style anchor is image 1).
+function namedPortraitClause(names: string[], firstIndex: number): string {
+  const which = names.map((n, i) => `reference image ${firstIndex + i} is ${n}`).join('; ');
+  return ` Character portraits: ${which}. Keep each character's face, body shape, colours and outfit`
+       + ` exactly as in their portrait, and include only the characters this scene calls for.`;
+}
+
 function formatCastPrefix(characters?: Character[]): string {
   if (!characters || characters.length === 0) return '';
   const cast = characters
@@ -194,9 +256,18 @@ export interface ImageGenOptions {
 //               set, generateIllustration adds the anchor prompt clauses; when
 //               absent the prompt is byte-identical to today's, which is the
 //               regression boundary (ADR-006 dec 3 / ADR-007 dec 3).
+//   anchorKind  what the style anchor is: the page's own art ('page', default)
+//               or the book's cover, which anchors a page's first drawing
+//               ('cover'). For generateCharacterPortrait the anchor is the
+//               current portrait, and it is only sent with feedback.
+//   portraitNames
+//               names of the portraits in referenceImages, in order, so the
+//               prompt can say which reference is which character.
 export interface GenerationPin {
   pin?: ImagePin;
   styleAnchor?: string | null;
+  anchorKind?: 'page' | 'cover';
+  portraitNames?: string[];
 }
 
 // Resolve a reference web path ('/illustrations/<bookId>/<file>.png') to raw
@@ -387,11 +458,34 @@ export function buildIllustrationPrompt(input: {
   characters?: Character[];
   referenceImages?: string[];
   styleAnchor?: string | null;
+  anchorKind?: 'page' | 'cover';
+  portraitNames?: string[];
 }): string {
   const { description, feedback, characters, referenceImages } = input;
   const style = resolveStyle(input.styleDescriptor);
   const castPrefix = formatCastPrefix(characters);
   let prompt = `${castPrefix}Children's book illustration, ${description}. ${style}. No text or words in the image.`;
+  const portraitNames = input.portraitNames ?? [];
+
+  // A page's FIRST drawing anchored on the book's cover (character consistency
+  // audit, Dec 2026). Separate from the page-anchor clauses below on purpose:
+  // those ask to keep or vary reference image 1's composition, while a cover
+  // anchor must lend only its style and character designs to a different scene.
+  if (input.styleAnchor && input.anchorKind === 'cover') {
+    prompt += ` Reference image 1 is this book's cover: match its art style, colour palette, linework,`
+            + ` shading and character designs exactly, but draw the scene described above with its own`
+            + ` composition. Do not copy the cover's layout.`;
+    if (portraitNames.length > 0) prompt += namedPortraitClause(portraitNames, 2);
+    if (feedback) prompt += ` Revision instructions: ${feedback}`;
+    return prompt;
+  }
+
+  // Portraits with no anchor: say which reference is which character. Gated on
+  // portraitNames, so callers that pass none (seed art, older call sites) keep
+  // today's prompt.
+  if (!input.styleAnchor && portraitNames.length > 0) {
+    prompt += namedPortraitClause(portraitNames, 1);
+  }
 
   // Mitigation B (ADR-013): shape the prompt around the page's own existing
   // illustration when the caller passes one as the style anchor. EVERY clause
@@ -410,7 +504,9 @@ export function buildIllustrationPrompt(input: {
   if (styleAnchor) {
     prompt += ` Reference image 1 is an existing illustration from this same book:`
             + ` match its art style, colour palette, linework, shading, and character designs exactly.`;
-    if (portraitCount > 0) {
+    if (portraitNames.length > 0) {
+      prompt += namedPortraitClause(portraitNames, 2);
+    } else if (portraitCount > 0) {
       prompt += ` The remaining reference images are canonical character portraits.`;
     }
   }
@@ -444,18 +540,35 @@ export function buildCoverPrompt(input: {
   description: string;
   styleDescriptor?: string | null;
   characters?: Character[];
+  portraitNames?: string[];
 }): string {
   const style = resolveStyle(input.styleDescriptor);
   const castPrefix = formatCastPrefix(input.characters);
-  return `${castPrefix}Children's book cover illustration. Scene: ${input.description}. ${style}. Composition suitable for a book cover (centered subject, uncluttered space at the top). No text, letters or words anywhere in the image.`;
+  let prompt = `${castPrefix}Children's book cover illustration. Scene: ${input.description}. ${style}. Composition suitable for a book cover (centered subject, uncluttered space at the top). No text, letters or words anywhere in the image.`;
+  if (input.portraitNames && input.portraitNames.length > 0) {
+    prompt += namedPortraitClause(input.portraitNames, 1);
+  }
+  return prompt;
 }
 
+// `editing` is set when the current portrait rides along as reference image 1
+// (a redraw WITH feedback). The prompt is then an edit instruction, which is
+// what Kontext-style models follow best: name the change, then say what stays.
+// Without it a redraw starts from text and comes back as a different character,
+// the testers' top complaint (character consistency audit, Dec 2026).
 export function buildPortraitPrompt(input: {
   name: string;
   descriptor?: string;
   feedback?: string;
   styleDescriptor?: string | null;
+  editing?: boolean;
 }): string {
+  if (input.editing && input.feedback) {
+    const who = input.descriptor?.trim() ? `${input.name}, ${input.descriptor.trim()}` : input.name;
+    return `Edit this children's book character portrait of ${who}. Change: ${input.feedback}.`
+      + ` Keep everything else exactly the same: the same character, face, proportions, colours,`
+      + ` outfit, pose, art style and plain background.`;
+  }
   let prompt = formatPortraitPrompt(input.name, input.descriptor, resolveStyle(input.styleDescriptor));
   if (input.feedback) {
     prompt += ` Revision instructions: ${input.feedback}`;
@@ -488,6 +601,8 @@ export async function generateIllustration(
     characters,
     referenceImages,
     styleAnchor: opts?.styleAnchor ?? null,
+    anchorKind: opts?.anchorKind,
+    portraitNames: opts?.portraitNames,
   });
 
   // Forward referenceImages only when present, so callers that pass nothing
@@ -624,18 +739,27 @@ function formatPortraitPrompt(
   descriptor: string | undefined,
   style: string,
 ): string {
+  // Full body, flat light, plain background (character consistency audit, Dec
+  // 2026): the portrait is the reference every page copies, so it has to show the
+  // whole outfit and carry no baked-in shadows or scenery for a page to inherit.
+  // One view only — a multi-view turnaround sheet tempts edit models to paint the
+  // character twice into a scene.
   const who = descriptor?.trim() ? `${name}, ${descriptor.trim()}` : name;
-  return `Children's book character portrait of ${who}. Single character, ` +
-    `centered, clear view of the face and full character design, neutral ` +
-    `background — a canonical character reference sheet. ${style}.`;
+  return `Children's book character reference of ${who}. One character only, ` +
+    `full body from head to toe, standing and facing the viewer in a relaxed ` +
+    `neutral pose with the whole outfit visible, flat even lighting, plain white ` +
+    `background, no scenery, props or other characters. ${style}.`;
 }
 
 // Generate (or regenerate) one character's canonical portrait.
 //
-// Portrait generation is PROMPT-ONLY: the portrait IS the reference, so there
-// is nothing to reference yet. It runs on the current provider's prompt-only
-// path (Flux Pro 1.1 / gpt-image-1 generations), NEVER the Kontext/edit
-// reference path — we deliberately pass NO referenceImages.
+// A first drawing, or a bare Redraw with no feedback, is PROMPT-ONLY: there is
+// nothing to reference yet, or the author asked for a new take. It runs on the
+// provider's prompt-only path (Flux Pro 1.1 / gpt-image-1 generations).
+//
+// A Redraw WITH feedback passes the current portrait as opts.styleAnchor and is
+// an EDIT of it (Kontext / gpt-image edits, same price): the author asked to
+// change one thing, and redrawing from text changed everything else too.
 //
 // Writes public/illustrations/<bookId>/portrait-<slot>(-v<n>).png, records an
 // IllustrationVersion row in the portrait slot (page_number = the sentinel
@@ -657,10 +781,13 @@ export async function generateCharacterPortrait(
   // See generateIllustration: the pinned provider gates, not the env default.
   if (!isImageGenConfigured(opts?.pin?.provider)) return null;
 
-  const prompt = buildPortraitPrompt({ name, descriptor, feedback, styleDescriptor });
+  const current = feedback ? (opts?.styleAnchor ?? null) : null;
+  const prompt = buildPortraitPrompt({ name, descriptor, feedback, styleDescriptor, editing: !!current });
 
-  // Prompt-only on purpose — no referenceImages passed (regression-safe path).
-  const buffer = await getImageGenerator(opts?.pin).generate(prompt);
+  // Without an anchor this is the prompt-only call, unchanged (no options arg).
+  const buffer = current
+    ? await getImageGenerator(opts?.pin).generate(prompt, { referenceImages: [current] })
+    : await getImageGenerator(opts?.pin).generate(prompt);
 
   const slot = portraitSlot(characterIndex);
   const version = await getNextPortraitVersion(bookId, slot);
@@ -717,7 +844,9 @@ export async function generateCover(
   // See generateIllustration: the pinned provider gates, not the env default.
   if (!isImageGenConfigured(opts?.pin?.provider)) return null;
 
-  const prompt = buildCoverPrompt({ title, description, styleDescriptor, characters });
+  const prompt = buildCoverPrompt({
+    title, description, styleDescriptor, characters, portraitNames: opts?.portraitNames,
+  });
 
   // See generateIllustration: forward references only when present; absent/empty
   // keeps the no-reference path byte-identical.

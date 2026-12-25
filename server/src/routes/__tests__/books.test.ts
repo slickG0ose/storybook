@@ -1420,7 +1420,7 @@ describe('Books API routes', () => {
       expect(mockGenerateIllustration.mock.calls[0][OPTS_ARG]).toMatchObject({ styleAnchor: null });
     });
 
-    it('never anchors on a bulk illustrate, even when the book already has art', async () => {
+    it("never borrows another page's art as the anchor on a bulk illustrate", async () => {
       const token = await setupOwnedDraft();
       const primaryPortrait = '/illustrations/luna-star-garden/portrait-1000.png';
       await prisma.book.update({
@@ -1458,6 +1458,87 @@ describe('Books API routes', () => {
         // ...but no anchor, so the prompt stays byte-identical to today's.
         expect(call[OPTS_ARG]).toMatchObject({ styleAnchor: null });
       }
+    });
+
+    it("anchors a bulk illustrate on the book's cover when the cover is on disk", async () => {
+      const token = await setupOwnedDraft();
+      const primaryPortrait = '/illustrations/luna-star-garden/portrait-1000.png';
+      await prisma.book.update({
+        where: { id: 'luna-star-garden' },
+        data: {
+          characters_json: JSON.stringify([
+            { role: 'primary', name: 'Luna', portrait_url: primaryPortrait },
+          ]),
+        },
+      });
+      // Pins the provider; page 2's art is then skipped by the bulk filter.
+      await illustratePageOnDisk(2);
+      const coverPath = join(ANCHOR_DIR, 'cover-anchor.png');
+      await writeFile(coverPath, Buffer.from(FAKE_PNG_B64, 'base64'));
+      anchorFixtures.push(coverPath);
+      const coverUrl = '/illustrations/luna-star-garden/cover-anchor.png';
+      await prisma.book.update({ where: { id: 'luna-star-garden' }, data: { cover_url: coverUrl } });
+      vi.stubEnv('QUOTA_DAILY_PER_USER_CENTS', '1000');
+
+      mockGenerateIllustration.mockResolvedValue('/illustrations/luna-star-garden/page.png');
+
+      const res = await request(app)
+        .post('/api/books/luna-star-garden/illustrate')
+        .set('Authorization', `Bearer ${token}`)
+        .send({});
+
+      expect(res.status).toBe(200);
+      expect(mockGenerateIllustration).toHaveBeenCalledTimes(4);
+      for (const call of mockGenerateIllustration.mock.calls) {
+        // The cover leads, so every new page matches one shared look.
+        expect(call[REF_IMAGES_ARG]).toEqual([coverUrl, primaryPortrait]);
+        expect(call[OPTS_ARG]).toMatchObject({
+          styleAnchor: coverUrl,
+          anchorKind: 'cover',
+          portraitNames: ['Luna'],
+        });
+      }
+    });
+
+    it('adds a supporting portrait only on pages that name that character', async () => {
+      const token = await setupOwnedDraft();
+      const primaryPortrait = '/illustrations/luna-star-garden/portrait-1000.png';
+      const grandmaPortrait = '/illustrations/luna-star-garden/portrait-1002.png';
+      await prisma.book.update({
+        where: { id: 'luna-star-garden' },
+        data: {
+          characters_json: JSON.stringify([
+            { role: 'supporting', name: 'Grandmother', portrait_url: grandmaPortrait },
+            { role: 'primary', name: 'Luna', portrait_url: primaryPortrait },
+          ]),
+        },
+      });
+      mockGenerateIllustration.mockResolvedValue('/illustrations/luna-star-garden/page.png');
+
+      // Page 3 names the supporting character (possessive on purpose); page 1 does not.
+      await prisma.page.updateMany({
+        where: { book_id: 'luna-star-garden', page_number: 3 },
+        data: { text: "Luna ran to Grandmother's house." },
+      });
+      const named = await request(app)
+        .post('/api/books/luna-star-garden/illustrate')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ pageNumber: 3 });
+      expect(named.status).toBe(200);
+      expect(mockGenerateIllustration.mock.calls[0][REF_IMAGES_ARG]).toEqual([
+        primaryPortrait,
+        grandmaPortrait,
+      ]);
+      expect(mockGenerateIllustration.mock.calls[0][OPTS_ARG]).toMatchObject({
+        portraitNames: ['Luna', 'Grandmother'],
+      });
+
+      const unnamed = await request(app)
+        .post('/api/books/luna-star-garden/illustrate')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ pageNumber: 1 });
+      expect(unnamed.status).toBe(200);
+      expect(mockGenerateIllustration.mock.calls[1][REF_IMAGES_ARG]).toEqual([primaryPortrait]);
     });
 
     it('passes only the primary portrait when antagonist has none (single ref)', async () => {
@@ -2148,6 +2229,58 @@ describe('Books API routes', () => {
       expect(mediaPath(res.body.characters[0].portrait_url)).toBe(v2Url);
       // Feedback was forwarded to the service (5th positional arg).
       expect(mockGenerateCharacterPortrait.mock.calls[0][4]).toBe('make her hair red');
+    });
+
+    it('edits the existing portrait (passes it as the anchor) when feedback is given', async () => {
+      const token = await setupOwnedDraftWithCast();
+      const dir = join(import.meta.dirname, '../../../public/illustrations', 'luna-star-garden');
+      await mkdir(dir, { recursive: true });
+      const currentPath = join(dir, 'portrait-edit-anchor.png');
+      await writeFile(
+        currentPath,
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+          'base64',
+        ),
+      );
+      try {
+        const currentUrl = '/illustrations/luna-star-garden/portrait-edit-anchor.png';
+        const row = await prisma.book.findUnique({ where: { id: 'luna-star-garden' } });
+        const cast = JSON.parse(row!.characters_json!) as Record<string, unknown>[];
+        cast[0] = { ...cast[0], portrait_url: currentUrl };
+        await prisma.book.update({
+          where: { id: 'luna-star-garden' },
+          data: { characters_json: JSON.stringify(cast) },
+        });
+        mockGenerateCharacterPortrait.mockResolvedValueOnce(
+          '/illustrations/luna-star-garden/portrait-edit-anchor-v2.png',
+        );
+
+        const res = await request(app)
+          .post('/api/books/luna-star-garden/characters/0/portrait')
+          .set('Authorization', `Bearer ${token}`)
+          .send({ feedback: 'give her a green scarf' });
+
+        expect(res.status).toBe(200);
+        const opts = mockGenerateCharacterPortrait.mock.calls[0].at(-1);
+        expect(opts).toMatchObject({ styleAnchor: currentUrl });
+      } finally {
+        await rm(currentPath, { force: true });
+      }
+    });
+
+    it('draws a fresh portrait (no anchor) when no feedback is given', async () => {
+      const token = await setupOwnedDraftWithCast();
+      mockGenerateCharacterPortrait.mockResolvedValueOnce(
+        '/illustrations/luna-star-garden/portrait-1000.png',
+      );
+      const res = await request(app)
+        .post('/api/books/luna-star-garden/characters/0/portrait')
+        .set('Authorization', `Bearer ${token}`)
+        .send({});
+      expect(res.status).toBe(200);
+      const opts = mockGenerateCharacterPortrait.mock.calls[0].at(-1) as Record<string, unknown>;
+      expect(opts.styleAnchor).toBeUndefined();
     });
 
     // Spend metering (Task 2). This paid image call ran with no spendGate and
