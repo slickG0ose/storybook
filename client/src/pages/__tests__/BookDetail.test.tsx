@@ -1655,13 +1655,20 @@ describe('BookDetail — commerce off', () => {
     expect(screen.queryByText(/\$\d/)).not.toBeInTheDocument()
   })
 
-  it('shows "Illustrate All" on an owner\'s draft with no price in the label', async () => {
+  it('shows "Illustrate All" on an owner\'s draft with no price in the label, tooltip or confirm', async () => {
     setupFetchMock({})
     renderBookDetail()
 
-    // baseBook is the signed-in user's draft with two unillustrated pages. Button labels
-    // carry no price; the confirm before a bulk run still gives the estimate.
-    expect(await screen.findByRole('button', { name: 'Illustrate All' })).toBeInTheDocument()
+    // baseBook is the signed-in user's draft with two unillustrated pages, so Illustrate
+    // All still confirms before spending; the confirm just names no price.
+    const illustrate = await screen.findByRole('button', { name: 'Illustrate All' })
+    expect(illustrate.getAttribute('title') ?? '').not.toMatch(/\$/)
+    expect(screen.queryByText(/\$\d/)).not.toBeInTheDocument()
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    fireEvent.click(illustrate)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(confirm.mock.calls[0]![0]).toBe('Generate 2 illustrations?')
   })
 })
 
