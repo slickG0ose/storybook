@@ -2,7 +2,12 @@
  * Character-consistency model test (character consistency audit, Dec 2026).
  *
  *   cd server && npx tsx scripts/image-bakeoff.ts [--spend] [--cap-cents N]
- *     [--only current|flux3|nb3]... [--out DIR]
+ *     [--only current|flux3|nb3]... [--out DIR] [--resume DIR]
+ *
+ * --resume DIR reuses every picture a earlier run in DIR already drew (its
+ * shots.json), draws only what is missing or failed, and writes the new
+ * pictures and the updated index.html into the same folder. The estimate and
+ * the cap then cover only the new pictures.
  *
  * Draws the same two seed books on three image models, side by side, so the
  * pictures can be compared by eye:
@@ -30,6 +35,7 @@
  * of the run carries on.
  */
 import '../src/loadEnv';
+import { existsSync, readFileSync } from 'fs';
 import { mkdir, readFile, writeFile } from 'fs/promises';
 import { join, relative } from 'path';
 import { CANONICAL_BOOKS, type CanonicalBook, type SeedBookId } from '../src/seed/canonicalBooks';
@@ -89,14 +95,14 @@ const ARMS: Arm[] = [
     // 4c at 1K plus input tokens. Budget double that so the cap stays honest.
     cents: 8,
     request: (prompt, refs) => ({
-      model: process.env.BAKEOFF_NB3_MODEL || 'fal-ai/nano-banana-3/edit',
+      // Fal's id for Google's model (fal.ai/models/google/nano-banana-3/edit).
+      model: process.env.BAKEOFF_NB3_MODEL || 'google/nano-banana-3/edit',
       body: { prompt, image_urls: refs, aspect_ratio: '1:1', resolution: '1K', output_format: 'png' },
     }),
   },
 ];
 
 /** Images per book per model: cover, the pages, the portrait edit, page 3 after the edit. */
-const IMAGES_PER_BOOK_PER_ARM = 1 + PAGES.length + 1 + 1;
 
 function fail(msg: string): never {
   console.error(`ERROR: ${msg}`);
@@ -104,7 +110,7 @@ function fail(msg: string): never {
 }
 
 function parseArgs(argv: string[]) {
-  const out = { spend: false, capCents: 300, only: [] as ArmId[], out: '' };
+  const out = { spend: false, capCents: 300, only: [] as ArmId[], out: '', resume: '' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const next = () => argv[++i] ?? fail(`${a} needs a value`);
@@ -118,30 +124,53 @@ function parseArgs(argv: string[]) {
       if (!ARMS.some(arm => arm.id === id)) fail(`--only: unknown model "${id}" (current, flux3, nb3)`);
       out.only.push(id as ArmId);
     } else if (a === '--out') out.out = next();
+    else if (a === '--resume') out.resume = next();
     else fail(`unknown argument "${a}"`);
   }
   return out;
 }
 
 const args = parseArgs(process.argv.slice(2));
+if (args.resume && args.out) fail('--resume writes into its own folder; leave out --out');
 const arms = args.only.length ? ARMS.filter(a => args.only.includes(a.id)) : ARMS;
 const books = BOOK_IDS.map(id => CANONICAL_BOOKS.find(b => b.id === id) ?? fail(`seed book ${id} missing`));
 
 // ---------------------------------------------------------------------------
 // Plan and cost
 // ---------------------------------------------------------------------------
-const portraitCount = books.reduce((n, b) => n + b.characters.length, 0);
-const portraitCents = portraitCount * PORTRAIT_CENTS;
-const armCents = arms.map(a => ({ arm: a, cents: a.cents * IMAGES_PER_BOOK_PER_ARM * books.length }));
+// A picture from an earlier run counts as done when its file is still there.
+interface PriorShot { book: string; arm: string; slot: string; file?: string }
+const prior = new Map<string, PriorShot>();
+if (args.resume) {
+  const manifest = join(args.resume, 'shots.json');
+  if (!existsSync(manifest)) fail(`--resume: no shots.json in ${args.resume}`);
+  for (const s of JSON.parse(readFileSync(manifest, 'utf8')) as PriorShot[]) {
+    if (s.file && existsSync(s.file)) prior.set(`${s.book}/${s.arm}/${s.slot}`, s);
+  }
+}
+const isDone = (book: string, arm: string, slot: string) => prior.has(`${book}/${arm}/${slot}`);
+const portraitSlot = (name: string) => `portrait-${name.toLowerCase().replace(/\W+/g, '-')}`;
+const ARM_SLOTS = ['cover', ...PAGES.map(n => `page-${n}`), 'portrait-edit', 'page-3-after-edit'];
+
+const portraitTodo = books.reduce(
+  (n, b) => n + b.characters.filter(c => !isDone(b.id, 'shared', portraitSlot(c.name))).length, 0);
+const portraitCents = portraitTodo * PORTRAIT_CENTS;
+const armCents = arms.map(a => {
+  const todo = books.reduce((n, b) => n + ARM_SLOTS.filter(slot => !isDone(b.id, a.id, slot)).length, 0);
+  // A portrait edit the content checker turns down is tried once more with plainer words.
+  const retries = books.filter(b => !isDone(b.id, a.id, 'portrait-edit')).length;
+  return { arm: a, todo, cents: a.cents * (todo + retries) };
+});
 const totalCents = portraitCents + armCents.reduce((n, a) => n + a.cents, 0);
 
 console.log('Character-consistency model test');
 console.log(`  Books: ${books.map(b => b.title).join(', ')}`);
-console.log(`  Shared cast portraits: ${portraitCount} x ${PORTRAIT_CENTS}c = ${portraitCents}c`);
-for (const { arm, cents } of armCents) {
-  console.log(`  ${arm.label}: ${IMAGES_PER_BOOK_PER_ARM * books.length} images, about ${cents}c`);
+if (args.resume) console.log(`  Resuming ${args.resume}: reusing ${prior.size} pictures already drawn`);
+console.log(`  Shared cast portraits to draw: ${portraitTodo} x ${PORTRAIT_CENTS}c = ${portraitCents}c`);
+for (const { arm, todo, cents } of armCents) {
+  console.log(`  ${arm.label}: ${todo} images to draw, up to ${cents}c`);
 }
-console.log(`  Estimated total: about ${totalCents}c (cap ${args.capCents}c)`);
+console.log(`  Estimated total: up to ${totalCents}c (cap ${args.capCents}c)`);
 
 if (totalCents > args.capCents) fail(`the estimate (${totalCents}c) is over the cap (${args.capCents}c)`);
 if (!args.spend) {
@@ -153,7 +182,7 @@ if (!isUsableApiKey(process.env.FAL_KEY)) fail('FAL_KEY is not set (server/.env,
 // ---------------------------------------------------------------------------
 // Fal calls
 // ---------------------------------------------------------------------------
-const outDir = args.out || join(import.meta.dirname, '..', 'bakeoff-output', new Date().toISOString().replace(/[:.]/g, '-'));
+const outDir = args.resume || args.out || join(import.meta.dirname, '..', 'bakeoff-output', new Date().toISOString().replace(/[:.]/g, '-'));
 let spentCents = 0;
 
 interface Shot {
@@ -191,6 +220,12 @@ async function falRun(model: string, body: Record<string, unknown>): Promise<Buf
 
 /** One paid call. Returns the saved file, or null when it failed (logged in the shot). */
 async function draw(shot: Shot, model: string, body: Record<string, unknown>, cents: number): Promise<string | null> {
+  const done = prior.get(`${shot.book}/${shot.arm}/${shot.slot}`);
+  if (done?.file) {
+    shots.push({ ...(done as Shot), refs: (done as Shot).refs ?? [], prompt: (done as Shot).prompt ?? '' });
+    console.log(`  kept ${shot.book} / ${shot.arm} / ${shot.slot}`);
+    return done.file;
+  }
   if (spentCents + cents > args.capCents) {
     shot.error = 'skipped: would pass the spend cap';
     shots.push(shot);
@@ -235,7 +270,7 @@ async function runBook(book: CanonicalBook): Promise<void> {
   for (const c of book.characters) {
     const prompt = buildPortraitPrompt({ name: c.name, descriptor: c.descriptor, styleDescriptor: book.style_descriptor });
     const file = await draw(
-      { book: book.id, arm: 'shared', slot: `portrait-${c.name.toLowerCase().replace(/\W+/g, '-')}`, prompt, refs: [] },
+      { book: book.id, arm: 'shared', slot: portraitSlot(c.name), prompt, refs: [] },
       PORTRAIT_MODEL,
       { prompt, image_size: 'square_hd', num_images: 1, output_format: 'png' },
       PORTRAIT_CENTS,
@@ -278,10 +313,19 @@ async function runBook(book: CanonicalBook): Promise<void> {
     // Edit the main character's portrait, then redraw page 3 with the edit.
     const current = portraits.get(primary.name);
     if (!current) continue;
-    const editPrompt = buildPortraitPrompt({
-      name: primary.name, descriptor: primary.descriptor, feedback: EDIT_FEEDBACK, editing: true,
-    });
-    const edited = await call(arm, book, 'portrait-edit', editPrompt, [current]);
+    // FLUX 3's content checker turned down the app's edit wording on both books
+    // (Dec 25 run), so it gets a plainer "image 1" instruction, and every model
+    // gets one retry with a bare instruction if the checker still says no.
+    const editPrompt = arm.id === 'flux3'
+      ? `Make one change to the character in image 1: ${EDIT_FEEDBACK}. Keep the same character,`
+        + ' colours, outfit, pose, art style and plain background as image 1.'
+      : buildPortraitPrompt({ name: primary.name, descriptor: primary.descriptor, feedback: EDIT_FEEDBACK, editing: true });
+    let edited = await call(arm, book, 'portrait-edit', editPrompt, [current]);
+    const refused = shots.at(-1)?.error?.includes('content_policy_violation');
+    if (!edited && refused) {
+      shots.pop();
+      edited = await call(arm, book, 'portrait-edit', `Add ${EDIT_FEEDBACK.replace(/^give them /, '')} to the character in image 1. Change nothing else.`, [current]);
+    }
     const page3 = pageFiles.get(3);
     if (!edited || !page3) continue;
     const edits = new Map(portraits);
@@ -319,7 +363,7 @@ async function call(arm: Arm, book: CanonicalBook, slot: string, prompt: string,
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
 
 function renderIndex(): string {
-  const slots = ['cover', ...PAGES.map(n => `page-${n}`), 'portrait-edit', 'page-3-after-edit'];
+  const slots = ARM_SLOTS;
   const cell = (s?: Shot) => !s ? '<td class="none">not drawn</td>'
     : s.file ? `<td><img src="${esc(relative(outDir, s.file))}" title="${esc(s.prompt)}"><div class="meta">${s.seconds}s</div></td>`
     : `<td class="none">${esc(s.error ?? 'failed')}</td>`;
@@ -330,7 +374,7 @@ table{border-collapse:collapse}td,th{padding:6px;vertical-align:top;text-align:c
 img{width:260px;height:260px;object-fit:cover;border-radius:8px}.none{width:260px;color:#c33;font-size:12px}
 .meta{font-size:11px;opacity:.6}.cast img{width:140px;height:140px}</style>
 <h1>Character consistency model test</h1>
-<p>Spent about ${spentCents}c. Hover a picture to see its prompt. Same portraits and prompts for every model.</p>`;
+<p>Spent about ${spentCents}c${args.resume ? ' in the latest run' : ''}. Hover a picture to see its prompt. Every model gets the same portraits and prompts, except FLUX 3's portrait edit, which uses plainer words.</p>`;
   for (const book of books) {
     html += `<h2>${esc(book.title)}</h2><p class="cast">`;
     for (const s of shots.filter(x => x.book === book.id && x.arm === 'shared')) {
