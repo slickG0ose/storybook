@@ -11,7 +11,6 @@ import { authFetch } from '../lib/authFetch'
 import { downloadBookPdf } from '../lib/bookPdf'
 import { commerceEnabled } from '../lib/commerce'
 import { resolveReaderTypography } from '../lib/typography'
-import { portraitStepCostNote } from '../lib/cost'
 import type { BookWithPages, BookVersion, FontFamily, IllustrationVersion, Page, TextSize } from '../types'
 import BookSpread from '../components/BookSpread'
 import FallbackImage from '../components/FallbackImage'
@@ -847,15 +846,14 @@ export default function BookDetail() {
                 <button
                   onClick={() => {
                     const remaining = pages.filter(p => !p.illustration_url).length
-                    const estimate = (remaining * 0.04).toFixed(2)
-                    if (remaining > 1 && !window.confirm(`Generate ${remaining} illustration${remaining === 1 ? '' : 's'}? Estimated cost: $${estimate}.`)) return
+                    if (remaining > 1 && !window.confirm(`Generate ${remaining} illustration${remaining === 1 ? '' : 's'}?`)) return
                     void handleIllustrate()
                   }}
                   disabled={illustrating || pages.every(p => p.illustration_url) || !canBulkIllustrate}
                   title={
                     !canBulkIllustrate
                       ? 'Approve cast to illustrate with consistent characters, or skip portraits.'
-                      : `Generates ${pages.filter(p => !p.illustration_url).length} image(s) at ~$0.04 each`
+                      : `Generates ${pages.filter(p => !p.illustration_url).length} image(s)`
                   }
                   className="flex items-center gap-2 px-5 py-3 rounded-xl font-bold bg-purple-500 hover:bg-purple-600 text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default"
                 >
@@ -867,7 +865,7 @@ export default function BookDetail() {
                 <button
                   onClick={() => void handleMakeCover()}
                   disabled={makingCover || illustrating}
-                  title="Draws one cover picture for this book, at about $0.04"
+                  title="Draws one cover picture for this book"
                   className="flex items-center gap-2 px-5 py-3 rounded-xl font-bold bg-amber-500 hover:bg-amber-600 dark:bg-amber-600 dark:hover:bg-amber-500 text-white transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-default"
                 >
                   {makingCover ? <Loader2 size={16} className="animate-spin" /> : <ImagePlus size={16} />}
@@ -949,11 +947,8 @@ export default function BookDetail() {
             <Users size={22} className="inline mr-2 text-purple-500 dark:text-purple-400" />
             Cast portraits
           </h2>
-          <p className="text-gray-500 dark:text-gray-400 mb-1">
+          <p className="text-gray-500 dark:text-gray-400 mb-6">
             Generate a portrait for each character so they stay visually consistent across every page.
-          </p>
-          <p className="text-sm text-gray-400 dark:text-gray-500 mb-6">
-            {portraitStepCostNote(requiredCharacters.length)}
           </p>
 
           <div className="space-y-4">
